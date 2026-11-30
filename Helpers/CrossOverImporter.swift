@@ -31,13 +31,41 @@ enum CrossOverImporter {
         return (build, app)
     }
 
+    // Verify exactly the runtime resources we consume. A locally installed matching
+    // NotProton release is a valid offline source, even if it never configured Steam.
+    static func localComponents(_ app: URL, copyTo dest: URL? = nil) throws {
+        let helper = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
+        let table = helper.deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Resources/adapter/crossover-components.tsv")
+        let bytes = try Data(contentsOf: table)
+        guard Digest.sha256(of: bytes) == "df240bb64d6d78e9ad4e67796aa06d7fb5407a42e058985412291e857beff35e" else { throw failure("The bundled component inventory is damaged.") }
+        let source = app.appending(path: "Contents/Resources/NotProtonApp_NotProtonApp.bundle")
+        for line in String(decoding: bytes, as: UTF8.self).split(whereSeparator: \.isNewline) {
+            let parts = line.split(separator: "\t", maxSplits: 1)
+            guard parts.count == 2 else { throw failure("Invalid component inventory.") }
+            let relative = String(parts[1]), file = source.appending(path: relative)
+            guard try kind(file) == .typeRegular else { throw failure("A local component is missing: " + relative) }
+            let check: URL
+            if let dest {
+                check = dest.appending(path: relative)
+                try fm.createDirectory(at: check.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try fm.copyItem(at: file, to: check)
+            } else { check = file }
+            guard try Digest.sha256(of: check) == String(parts[0]) else { throw failure("The local NotProton components differ from 1.2.9.") }
+        }
+    }
+
     static func components(_ archive: URL, in temp: URL) throws -> URL {
-        guard try Digest.sha256(of: archive) == archiveSHA else { throw failure("The NotProton 1.2.9 package failed its SHA-256 check.") }
-        let resources = bundlePath + "/Contents/Resources/"
-        let parts = ["valve-packages.manifest", "detour*.bin", "payload/bridge/*", "payload/fonts/*",
-                     "payload/iconmaker", "payload/appinfo", "payload/overlay-shim.dylib"]
-        try Shell.check("/usr/bin/unzip", ["-qo", archive.path, bundlePath + "/Contents/Info.plist"] + parts.map { resources + $0 } + ["-d", temp.path])
         let dir = temp.appending(path: bundlePath)
+        if archive.pathExtension.lowercased() == "app" {
+            try localComponents(archive, copyTo: dir)
+        } else {
+            guard try Digest.sha256(of: archive) == archiveSHA else { throw failure("The NotProton 1.2.9 package failed its SHA-256 check.") }
+            let resources = bundlePath + "/Contents/Resources/"
+            let parts = ["valve-packages.manifest", "detour*.bin", "payload/bridge/*", "payload/fonts/*",
+                         "payload/iconmaker", "payload/appinfo", "payload/overlay-shim.dylib"]
+            try Shell.check("/usr/bin/unzip", ["-qo", archive.path, bundlePath + "/Contents/Info.plist"] + parts.map { resources + $0 } + ["-d", temp.path])
+        }
         guard let bundle = Bundle(url: dir) else { throw failure("The release is missing its resource bundle.") }
         Bundle.module = bundle
         return dir.appending(path: "Contents/Resources/payload")
@@ -52,7 +80,8 @@ enum CrossOverImporter {
         }.sorted()
     }
 
-    static func stageSupport(payload: URL, to staged: URL) async throws {
+    static func stageSupport(payload: URL, to staged: URL, existing: URL = SupportPaths.bridge,
+                             downloads: URL = work.appending(path: "Valve downloads")) async throws {
         let bridge = staged.appending(path: "bridge")
         let source = try BridgePayload.locate(root: payload.appending(path: "bridge"))
         _ = try BridgePayload.stage(located: source, bridge: bridge)
@@ -63,15 +92,15 @@ enum CrossOverImporter {
             try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: staged.appending(path: name).path)
         }
         let manifest = try ValvePackageManifest.bundled()
-        if manifest.files.allSatisfy({ Digest.sha256IfPresent(SupportPaths.bridge.appending(path: $0.bridgePath)) == $0.sha256 }) {
+        if manifest.files.allSatisfy({ Digest.sha256IfPresent(existing.appending(path: $0.bridgePath)) == $0.sha256 }) {
             for file in manifest.files {
                 let dst = bridge.appending(path: file.bridgePath)
                 try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try fm.copyItem(at: SupportPaths.bridge.appending(path: file.bridgePath), to: dst)
+                try fm.copyItem(at: existing.appending(path: file.bridgePath), to: dst)
                 guard try Digest.sha256(of: dst) == file.sha256 else { throw failure("A shared Valve file changed during import. Retry.") }
             }
         } else {
-            _ = try await ValveFetcher.run(manifest: manifest, bridge: bridge, downloads: work.appending(path: "Valve downloads"))
+            _ = try await ValveFetcher.run(manifest: manifest, bridge: bridge, downloads: downloads)
         }
     }
 
@@ -89,8 +118,8 @@ enum CrossOverImporter {
     }
 
     // Check every collision before adding missing files. Completed files are reusable after an interruption.
-    static func publishShared(_ staged: URL) throws {
-        let base = SupportPaths.applicationSupport, shared = SupportPaths.support
+    static func publishShared(_ staged: URL, to shared: URL = SupportPaths.support,
+                              under base: URL = SupportPaths.applicationSupport) throws {
         try directory(shared, under: base)
         var missing = [(URL, URL)]()
         for name in try filesIn(staged) {
@@ -109,9 +138,15 @@ enum CrossOverImporter {
 
     static func run(_ args: [String]) async throws {
         guard let mode = args.first else { throw failure("Missing import action.") }
+        if mode == "check-local", args.count == 2 { try localComponents(URL(fileURLWithPath: args[1])); return }
         if mode == "check-app", args.count == 2 { _ = try input(args[1]); return }
         if mode == "check-existing", args.count == 1 {
-            guard !RunnerStore.installedBuilds().isEmpty else { throw failure("No supported deployed CrossOver builds were found. Choose Add CrossOver App instead.") }
+            let builds = RunnerStore.installedBuilds()
+            guard !builds.isEmpty else { throw failure("No supported deployed CrossOver builds were found. Choose Add CrossOver App instead.") }
+            for build in builds {
+                let status = CrossOverLicense.check(crossOverRoot: SupportPaths.clonedRoot(forBuild: build.id))
+                guard status.licensed else { throw failure(status.detail) }
+            }
             return
         }
         let adopting = mode == "adopt" && args.count == 2
@@ -142,7 +177,26 @@ enum CrossOverImporter {
             for build in SupportedRunners.all {
                 for patch in NtdllPatcher.patches(for: build) { _ = try NtdllPatcher.payload(for: patch) }
             }
-            print("Verified supported runner resources in NotProton 1.2.9.")
+            let first = temp.appending(path: "first"), second = temp.appending(path: "second")
+            try fm.createDirectory(at: first, withIntermediateDirectories: false)
+            try fm.createDirectory(at: second, withIntermediateDirectories: false)
+            let downloads = temp.appending(path: "downloads")
+            try await stageSupport(payload: payload, to: first, existing: temp.appending(path: "empty"), downloads: downloads)
+            try fm.removeItem(at: downloads)
+            try await stageSupport(payload: payload, to: second, existing: first.appending(path: "bridge"), downloads: downloads)
+            guard !fm.fileExists(atPath: downloads.path), try filesIn(first) == filesIn(second) else { throw failure("Could not reuse the verified Valve files.") }
+            let shared = temp.appending(path: "test runtime")
+            try publishShared(first, to: shared, under: temp)
+            try publishShared(second, to: shared, under: temp)
+            let changed = shared.appending(path: "bridge/steam.exe")
+            try Data("foreign".utf8).write(to: changed, options: .atomic)
+            do {
+                try publishShared(second, to: shared, under: temp)
+                throw CocoaError(.fileWriteUnknown)
+            } catch let rejection as StepFailure {
+                guard rejection.detail.contains("differs"), try Data(contentsOf: changed) == Data("foreign".utf8) else { throw rejection }
+            }
+            print("Verified NotProton 1.2.9, Valve downloads, offline reuse, repeated publication and conflict preservation.")
             return
         }
 

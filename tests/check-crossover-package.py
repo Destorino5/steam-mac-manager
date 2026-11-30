@@ -19,6 +19,12 @@ allow = re.search(r'let parts = \[(.*?)\]', helper, re.S)[1]
 members = [resources + name for name in re.findall(r'"([^"]+)"', allow)]
 with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(archive) as package:
     subprocess.run(["unzip", "-qo", str(archive), bundle + "/Contents/Info.plist", *members, "-d", tmp], check=True)
+    manifest = pathlib.Path("Resources/adapter/crossover-components.tsv").read_bytes()
+    assert hashlib.sha256(manifest).hexdigest() in helper
+    folder = pathlib.Path(tmp, bundle)
+    expected = dict(line.split("\t")[::-1] for line in manifest.decode().splitlines())
+    actual = {p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.rglob("*") if p.is_file()}
+    assert actual == expected
     part = pathlib.Path(tmp, resources)
     assert not list(pathlib.Path(tmp).rglob("notproton.dylib"))
     assert not list(pathlib.Path(tmp).rglob("steam_osx"))
@@ -40,4 +46,4 @@ with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(archive) as package:
             break
     recorded = re.search(r'let released = Data\(\[(.*?)\]\)', pathlib.Path("Sources/Integration.swift").read_text())[1]
     assert bytes(int(value, 16) for value in recorded.split(", ")) == uuid
-print("PASS official NotProton ZIP digest, six bridge inputs, 21 support resources, ten Valve file records, stock provider UUID and exclusion of the Steam patch")
+print("PASS official NotProton ZIP digest, pinned local reuse manifest, six bridge inputs, 21 support resources, ten Valve file records, stock provider UUID and exclusion of the Steam patch")

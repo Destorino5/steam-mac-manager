@@ -70,7 +70,7 @@ final class Manager: ObservableObject {
         do {
             crossOverChoices = SteamChoice.crossOver(try CrossOverRelease.available(in: support)).filter { $0.pin != nil }.map(\.title)
             crossOverError = nil
-        } catch { crossOverError = error.localizedDescription }
+        } catch { crossOverChoices = []; crossOverError = error.localizedDescription }
         prefixes = GamePrefix.libraries(in: support.appendingPathComponent("Steam")).flatMap { GamePrefix.list(in: $0) }
     }
 
@@ -114,6 +114,8 @@ final class Manager: ObservableObject {
     }
 
     func updateAvailable(_ engine: Engine) -> Bool {
+        // CrossOver import always pairs the supported runtime files with this SMM release.
+        if engine == .notProton { return false }
         let selected = engine == .hadron ? hadronBuilds.first?.version : nil
         guard let latest = releases[engine], let current = selected ?? installedVersion(engine) else { return false }
         return latest.version.compare(current, options: .numeric) == .orderedDescending
@@ -156,13 +158,16 @@ final class Manager: ObservableObject {
             application = url
         }
         let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/CrossOverImporter").path
-        let chosen = application, root = packages, registration = steamChoices
+        let chosen = application, root = packages, registration = steamChoices, local = appURL("NotProton")
         activity("Verifying CrossOver and preparing its Steam choices…") {
             try await Task.detached {
                 try runProcess(helper, chosen.map { ["check-app", $0.path] } ?? ["check-existing"])
-                let zip = try await Release.crossOverComponents.download(.notProton, into: root)
+                let source: URL
+                if files.fileExists(atPath: local.path), (try? runProcess(helper, ["check-local", local.path])) != nil {
+                    source = local
+                } else { source = try await Release.crossOverComponents.download(.notProton, into: root) }
                 try requireSteamClosed()
-                try runProcess(helper, chosen.map { ["import", zip.path, $0.path] } ?? ["adopt", zip.path])
+                try runProcess(helper, chosen.map { ["import", source.path, $0.path] } ?? ["adopt", source.path])
             }.value
             do {
                 let synced = try await Task.detached { try registration.afterCrossOverImport(requireSteamQuit: requireSteamClosed) }.value
@@ -382,6 +387,8 @@ struct ManagerWindow: View {
                         VStack(alignment: .trailing, spacing: 6) {
                             Button("Add CrossOver App…") { manager.importCrossOver(chooseApp: true) }
                             Button("Import Existing Builds") { manager.importCrossOver(chooseApp: false) }
+                            Button("Download Upstream NotProton App") { manager.download([.notProton]) }
+                                .font(.caption).buttonStyle(.link).disabled(manager.releases[.notProton] == nil)
                         }.disabled(manager.busy != nil)
                     } else {
                         Button("Download") { manager.download([engine]) }.disabled(manager.busy != nil || manager.releases[engine] == nil)

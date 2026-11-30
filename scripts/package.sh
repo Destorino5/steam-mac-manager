@@ -22,8 +22,9 @@ tar -czf "$app/Contents/Resources/CrossOverImporter-source.tar.gz" -C .build/cro
 test -s .build/steam-provider/source.tar.gz
 cp -R .build/steam-provider "$app/Contents/Resources/adapter/steam-provider"
 adapter="$app/Contents/Resources/adapter/steam-provider"
-(cd "$adapter" && patch -s -p1 < "$OLDPWD/Provider/crossover-prefix.patch")
-cp Provider/crossover-prefix.patch "$adapter/"
+prefix_patch="$PWD/Provider/crossover-prefix.patch"
+(cd "$adapter" && patch -s -p1 < "$prefix_patch")
+cp Provider/crossover-prefix.patch Provider/NOTICE.md "$adapter/"
 xcrun clang -arch arm64 -mmacosx-version-min=14.0 -O2 -Wall -Wextra -Werror Helpers/HadronEntry.c -o "$app/Contents/Resources/adapter/hadron-entry"
 /usr/bin/codesign --force --sign - "$app/Contents/Resources/adapter/hadron-entry"
 /usr/bin/codesign --verify --strict "$app/Contents/Resources/adapter/hadron-entry"

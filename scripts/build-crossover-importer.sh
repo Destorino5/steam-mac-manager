@@ -13,6 +13,8 @@ prepare_sources() {
     models='BridgePayload CrossOverLicense CrossOverSource InstallPayload NtdllPatcher RunnerPatcher SupportedRunner ValveFetcher ValvePackageManifest'
     for name in $models; do cp "$orig/Model/$name.swift" "$kit/selected/"; done
     for name in AtomicReplace Clean Digest FileLock PinnedDownload Shell StepFailure SupportPaths; do cp "$orig/Support/$name.swift" "$kit/selected/"; done
+    # Swift 6.2 in Swift 5 language mode needs the result type on this nested flatMap.
+    sed 's/flatMap { build in/flatMap { build -> [InstalledTool] in/' "$orig/Model/SupportedRunner.swift" > "$kit/selected/SupportedRunner.swift"
     # Keep original implementations, leaving out stock registration, removal and GUI-only actions.
     sed '/^struct WinePrefix:/,$d' "$orig/Model/PrefixStore.swift" > "$kit/selected/PrefixTypes.swift"
     sed '/^enum CompatToolList {/,$d' "$orig/Model/RunnerStore.swift" > "$kit/selected/RunnerStore.swift"
