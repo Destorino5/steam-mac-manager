@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 func appURL(_ name: String) -> URL {
     let local = files.homeDirectoryForCurrentUser.appendingPathComponent("Applications/\(name).app")
@@ -29,6 +30,8 @@ final class Manager: ObservableObject {
     @Published var prefixes: [GamePrefix] = []
     @Published var hadronReleases: [Release] = []
     @Published var hadronBuilds: [HadronBuild] = []
+    @Published var crossOverChoices = [String]()
+    @Published var crossOverError: String?
     @Published var hadronStateError: String?
 
     let support = files.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
@@ -64,6 +67,10 @@ final class Manager: ObservableObject {
             hadronBuilds = []
             hadronStateError = error.localizedDescription
         }
+        do {
+            crossOverChoices = SteamChoice.crossOver(try CrossOverRelease.available(in: support)).filter { $0.pin != nil }.map(\.title)
+            crossOverError = nil
+        } catch { crossOverError = error.localizedDescription }
         prefixes = GamePrefix.libraries(in: support.appendingPathComponent("Steam")).flatMap { GamePrefix.list(in: $0) }
     }
 
@@ -132,6 +139,38 @@ final class Manager: ObservableObject {
             if !completed.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(completed) }
             if failures.isEmpty { return staged }
             return ([staged].compactMap { $0 } + failures).joined(separator: "\n")
+        }
+    }
+
+    func importCrossOver(chooseApp: Bool) {
+        guard #available(macOS 15, *) else { message = "CrossOver import requires macOS 15 or later."; return }
+        do { try requireSteamClosed() } catch { message = error.localizedDescription; return }
+        var application: URL?
+        if chooseApp {
+            let panel = NSOpenPanel()
+            panel.title = "Choose an activated CrossOver or CrossOver Preview app"
+            panel.prompt = "Import"
+            panel.allowedContentTypes = [.applicationBundle]
+            panel.directoryURL = URL(fileURLWithPath: "/Applications")
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            application = url
+        }
+        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/CrossOverImporter").path
+        let chosen = application, root = packages, registration = steamChoices
+        activity("Verifying CrossOver and preparing its Steam choices…") {
+            try await Task.detached {
+                try runProcess(helper, chosen.map { ["check-app", $0.path] } ?? ["check-existing"])
+                let zip = try await Release.crossOverComponents.download(.notProton, into: root)
+                try requireSteamClosed()
+                try runProcess(helper, chosen.map { ["import", zip.path, $0.path] } ?? ["adopt", zip.path])
+            }.value
+            do {
+                let synced = try await Task.detached { try registration.afterCrossOverImport(requireSteamQuit: requireSteamClosed) }.value
+                return synced ? "CrossOver is ready. Reopen Steam to select its compatibility tools." :
+                    "CrossOver is ready. Choose Status → Set Up Steam to publish your SMM Hadron and CrossOver tools together."
+            } catch {
+                return "CrossOver was imported. Quit Steam and sync in Status to publish its choices. " + error.localizedDescription
+            }
         }
     }
 
@@ -284,7 +323,7 @@ struct ManagerWindow: View {
         GroupBox("Steam compatibility") {
             VStack(alignment: .leading, spacing: 10) {
                 LabeledContent("Current integration", value: manager.host.rawValue)
-                Text("Stage Hadron in Runtimes, then set up Steam. Each game’s Compatibility page offers pinned builds and Latest. A supported CrossOver deployment from NotProton adds its FEX and Rosetta choices.")
+                Text("Stage Hadron in Runtimes, then set up Steam. Each game’s Compatibility page offers pinned builds and Latest. Import a licensed CrossOver app in Runtimes to add its FEX and Rosetta choices.")
                     .foregroundStyle(.secondary)
                 HStack {
                     if manager.host == .manager {
@@ -299,9 +338,6 @@ struct ManagerWindow: View {
                         Button("Remove SMM Registrations…") { removingChoices = true }
                     }
                 }.disabled(manager.busy != nil)
-                if installedVersion(.notProton) != nil {
-                    Button("Open NotProton") { NSWorkspace.shared.open(appURL("NotProton")) }
-                }
             }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -316,11 +352,15 @@ struct ManagerWindow: View {
             GroupBox {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(engine.rawValue).font(.headline)
+                        Text(engine == .notProton ? "CrossOver" : engine.rawValue).font(.headline)
                         Text(engine.role).foregroundStyle(.secondary)
                         let current = installedVersion(engine) ?? "Not installed"
                         let latest = manager.releases[engine]?.version ?? "Unknown"
-                        Text("Installed app  \(current)     Latest  \(latest)").font(.callout.monospacedDigit())
+                        if engine == .notProton {
+                            Text("NotProton components  " + Release.crossOverComponents.version + "     Latest upstream  " + latest).font(.callout)
+                            ForEach(manager.crossOverChoices, id: \.self) { Text($0).font(.callout) }
+                            if let error = manager.crossOverError { Text(error).foregroundStyle(.secondary) }
+                        } else { Text("Installed app  \(current)     Latest  \(latest)").font(.callout.monospacedDigit()) }
                         if engine == .hadron {
                             if !manager.hadronBuilds.isEmpty {
                                 Text("Staged releases  " + manager.hadronBuilds.map(\.version).joined(separator: ", ")).font(.callout)
@@ -338,6 +378,11 @@ struct ManagerWindow: View {
                                 }
                             }.disabled(manager.busy != nil || manager.hadronReleases.isEmpty)
                         }.fixedSize()
+                    } else if engine == .notProton {
+                        VStack(alignment: .trailing, spacing: 6) {
+                            Button("Add CrossOver App…") { manager.importCrossOver(chooseApp: true) }
+                            Button("Import Existing Builds") { manager.importCrossOver(chooseApp: false) }
+                        }.disabled(manager.busy != nil)
                     } else {
                         Button("Download") { manager.download([engine]) }.disabled(manager.busy != nil || manager.releases[engine] == nil)
                     }

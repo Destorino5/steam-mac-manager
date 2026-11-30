@@ -104,7 +104,9 @@ struct Integration {
         if inserted.isEmpty && !files.fileExists(atPath: installed.path) { return .absent }
         guard inserted == installed.path, let active = buildID(installed) else { return .other }
         let np = notProtonApp.appendingPathComponent("Contents/Resources/NotProtonApp_NotProtonApp.bundle/Contents/Resources/payload/notproton.dylib")
-        if active == buildID(np) { return .notProton }
+        // LC_UUID of the signed arm64 provider in the digest-pinned public 1.2.9 archive.
+        let released = Data([0xc2, 0xc6, 0x27, 0x17, 0x7e, 0xdd, 0x35, 0x36, 0xa5, 0xde, 0xfc, 0xab, 0x44, 0x3d, 0x46, 0x15])
+        if active == released || active == buildID(np) { return .notProton }
         if active == buildID(runtime.appendingPathComponent("steam/notproton.dylib")) { return .hadron }
         let versions = HadronVersions(config: self)
         if let builds = try? versions.staged(), builds.contains(where: {

@@ -1,10 +1,10 @@
 name: Build and test Mac manager
 on:
   push:
-    branches: [main, feature/notproton-hadron, feature/runtime-updates, feature/per-game-compatibility, feature/standalone-steam-tools, 'release/**']
+    branches: [main, feature/notproton-hadron, feature/runtime-updates, feature/per-game-compatibility, feature/standalone-steam-tools, feature/crossover-runner-import, 'release/**']
     tags: ['v*']
   pull_request:
-    branches: [main, feature/notproton-hadron, feature/runtime-updates, feature/per-game-compatibility]
+    branches: [main, feature/notproton-hadron, feature/runtime-updates, feature/per-game-compatibility, feature/standalone-steam-tools]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -54,6 +54,8 @@ jobs:
           .build/core-checks
       - name: Build and verify the Apple Silicon app
         run: SMM_PROVIDER_BUILT=1 sh scripts/package.sh
+      - name: Verify the importer against the official component archive
+        run: sh tests/test-crossover-import.sh
       - uses: actions/upload-artifact@v4
         with:
           name: SteamMacManager-arm64

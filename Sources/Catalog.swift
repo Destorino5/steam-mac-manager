@@ -15,7 +15,7 @@ enum Engine: String, CaseIterable, Identifiable {
     }
     var role: String {
         switch self {
-        case .notProton: return "Optional licensed CrossOver deployments"
+        case .notProton: return "Import an activated CrossOver or CrossOver Preview app. SMM downloads the required runner components."
         case .hadron: return "Windows games on Apple Silicon"
         case .bridgeplay, .protium: return "Download only in this alpha"
         }
@@ -51,6 +51,12 @@ struct Release: Decodable {
         }
         return asset
     }
+
+    // Keep the public runtime payload paired with the importer and its upstream build definitions.
+    static let crossOverComponents = Release(tag_name: "v1.2.9", assets: [
+        Asset(name: "NotProton.zip", browser_download_url: URL(string: "https://github.com/NotProtonNot/NotProton/releases/download/v1.2.9/NotProton.zip")!,
+              digest: "sha256:6837e38327e904dd60ef6dbeb06afa8e0c48233c8632e0a60365c88928237a69")
+    ])
 
     static func latest(_ engine: Engine) async throws -> Release {
         let bytes = try await metadata(engine, endpoint: "releases/latest")

@@ -42,6 +42,30 @@ func testValveLauncher(_ root: URL) throws {
     try provider.install {}
     guard config.host == .manager else { throw ManagerError("Valve launcher failed to recognize SMM.") }
     try provider.install {}
+    // Reproduce an upstream takeover both when its installer preserves our receipt
+    // and when it replaces the whole launcher bundle and removes that receipt.
+    let installedReceipt = config.steamApp.appendingPathComponent("Contents/Resources/SMM-Integration.json")
+    let firstBackup = try JSONDecoder().decode(SteamProvider.Record.self, from: Data(contentsOf: installedReceipt)).backup
+    for retainsReceipt in [true, false] {
+        let liveLib = config.steamApp.appendingPathComponent("Contents/MacOS/notproton.dylib")
+        let stockLib = config.notProtonApp.appendingPathComponent("Contents/Resources/NotProtonApp_NotProtonApp.bundle/Contents/Resources/payload/notproton.dylib")
+        if try DefaultState.type(stockLib) == nil {
+            try files.createDirectory(at: stockLib.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try files.copyItem(at: disk.appendingPathComponent(".build/hadron-entry"), to: stockLib)
+        }
+        try files.removeItem(at: liveLib)
+        try files.copyItem(at: stockLib, to: liveLib)
+        let infoURL = config.steamApp.appendingPathComponent("Contents/Info.plist")
+        var info = plist(infoURL)
+        info["LSEnvironment"] = ["DYLD_INSERT_LIBRARIES": liveLib.path]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: infoURL, options: .atomic)
+        if !retainsReceipt { try files.removeItem(at: installedReceipt) }
+        try runProcess("/usr/bin/codesign", ["--force", "--sign", "-", config.steamApp.path])
+        guard config.host == .notProton else { throw ManagerError("Fixture did not replace the SMM host.") }
+        try provider.install {}
+        let recovered = try JSONDecoder().decode(SteamProvider.Record.self, from: Data(contentsOf: installedReceipt))
+        guard config.host == .manager, recovered.backup == firstBackup else { throw ManagerError("Provider takeover recovery lost the original backup.") }
+    }
     try provider.restore {}
     guard config.host == .absent else { throw ManagerError("The clean launcher was not restored.") }
     try runProcess("/usr/bin/codesign", ["--verify", "--strict", config.steamApp.path])

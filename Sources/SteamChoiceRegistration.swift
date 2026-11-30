@@ -172,7 +172,7 @@ struct SteamChoiceRegistration {
             }
             guard installProvider || host == .manager else { throw ManagerError("Use Set Up Steam to install the SMM compatibility integration.") }
             let ready = try desired()
-            guard !ready.isEmpty else { throw ManagerError("Stage a Hadron release in Runtimes or deploy a supported CrossOver build in NotProton, then sync.") }
+            guard !ready.isEmpty else { throw ManagerError("Stage a Hadron release in Runtimes or import a supported CrossOver app in Runtimes, then sync.") }
             let retired = try migration.registrations()
             let map = try migration.replacements(choices: ready, deployed: CrossOverRelease.available(in: config.support), oldHost: host)
             // Carry an alpha.8 pin across even if its package is temporarily unavailable.
@@ -192,6 +192,19 @@ struct SteamChoiceRegistration {
             try migration.retire(retired)
             if state == nil { try Data("1\n".utf8).write(to: marker, options: .withoutOverwriting) }
             return ready.count
+        }
+    }
+
+    // Importing a runtime into an active SMM setup only publishes its private tools.
+    func afterCrossOverImport(requireSteamQuit: () throws -> Void) throws -> Bool {
+        try config.locked {
+            guard enabled, config.host == .manager else { return false }
+            try requireSteamQuit()
+            let choices = try desired()
+            try CrossOverRelease.installLauncher(SteamProvider(config: config).payload.appendingPathComponent("crossover-run"), in: config.support)
+            try publish(choices.filter { $0.engine != .hadron }, retire: [])
+            try storeInventory(current: choices)
+            return true
         }
     }
 

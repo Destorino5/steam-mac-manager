@@ -1,0 +1,43 @@
+"""Verify the actual import allowlist and the identities shared with manager recovery."""
+import hashlib
+import pathlib
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+archive = pathlib.Path(sys.argv[1]).resolve()
+helper = pathlib.Path("Helpers/CrossOverImporter.swift").read_text()
+catalog = pathlib.Path("Sources/Catalog.swift").read_text()
+digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+assert digest in helper and "sha256:" + digest in catalog
+bundle = re.search(r'static let bundlePath = "([^"]+)"', helper)[1]
+resources = bundle + "/Contents/Resources/"
+allow = re.search(r'let parts = \[(.*?)\]', helper, re.S)[1]
+members = [resources + name for name in re.findall(r'"([^"]+)"', allow)]
+with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(archive) as package:
+    subprocess.run(["unzip", "-qo", str(archive), bundle + "/Contents/Info.plist", *members, "-d", tmp], check=True)
+    part = pathlib.Path(tmp, resources)
+    assert not list(pathlib.Path(tmp).rglob("notproton.dylib"))
+    assert not list(pathlib.Path(tmp).rglob("steam_osx"))
+    assert sorted(p.name for p in (part / "payload").iterdir()) == ["appinfo", "bridge", "fonts", "iconmaker", "overlay-shim.dylib"]
+    assert len(list((part / "payload/bridge").glob("*"))) == 6
+    assert len(list(part.glob("detour*.bin"))) == 21
+    assert len([r for r in (part / "valve-packages.manifest").read_text().splitlines() if r.startswith("file ")]) == 10
+    dylib = package.read(resources + "payload/notproton.dylib")
+    for index in range(struct.unpack_from(">I", dylib, 4)[0]):
+        cpu, _, offset, _, _ = struct.unpack_from(">IIIII", dylib, 8 + index * 20)
+        if cpu == 0x0100000C:
+            pos = offset + 32
+            for _ in range(struct.unpack_from("<I", dylib, offset + 16)[0]):
+                cmd, size = struct.unpack_from("<II", dylib, pos)
+                if cmd == 27:
+                    uuid = dylib[pos+8:pos+24]
+                    break
+                pos += size
+            break
+    recorded = re.search(r'let released = Data\(\[(.*?)\]\)', pathlib.Path("Sources/Integration.swift").read_text())[1]
+    assert bytes(int(value, 16) for value in recorded.split(", ")) == uuid
+print("PASS official NotProton ZIP digest, six bridge inputs, 21 support resources, ten Valve file records, stock provider UUID and exclusion of the Steam patch")

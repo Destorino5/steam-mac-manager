@@ -22,11 +22,8 @@ struct FEXCheck {
         let record = textFile(folder.appendingPathComponent("notproton-build"), limit: 1024)?.components(separatedBy: .newlines) ?? []
         guard record.count >= 2, let build = record.first,
               build.range(of: #"^[0-9]+(?:\.[0-9]+)+(?:-fex)?$"#, options: .regularExpression) != nil,
-              let table = textFile(support.appendingPathComponent("notproton/tools"), limit: 65536),
-              table.split(separator: "\n").contains(where: { row in
-                  let fields = row.split(separator: "\t", omittingEmptySubsequences: false)
-                  return fields.count == 4 && fields[1] == build && fields[2] == "fex" && fields[3] == record[1]
-              }) else { return nil }
+              let rows = try? CrossOverRelease.definitions(in: support),
+              rows.contains(where: { $0.build == build && $0.engine == .fex && $0.display == record[1] }) else { return nil }
         return build
     }
 

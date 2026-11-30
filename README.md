@@ -1,11 +1,11 @@
 # Steam Mac Manager
 
-Play Windows Steam games on an Apple Silicon Mac and choose a runtime in each game’s **Properties → Compatibility** page. The free Hadron setup requires Steam and a staged Hadron release. If you use NotProton with a supported CrossOver installation, the same menu can also offer independent FEX and Rosetta choices. SMM can be closed while you play.
+Play Windows Steam games on an Apple Silicon Mac and choose a runtime in each game’s **Properties → Compatibility** page. The free Hadron setup requires Steam and a staged Hadron release. Import an activated CrossOver or CrossOver Preview app in SMM to add separate FEX and Rosetta choices. SMM can be closed while you play.
 
 ## Set up Steam
 
 1. Download the Apple Silicon ZIP from [testing releases](https://github.com/Destorino5/steam-mac-manager/releases), extract **Steam Mac Manager.app** and open it. Hadron 0.4.x requires macOS 27. Testing builds are ad-hoc signed. You can also build locally with Apple’s command-line tools, Git, CMake and `sh scripts/package.sh`.
-2. In **Runtimes**, stage an official Hadron release. SMM verifies the upstream disk image, stages the signed app and fetches the matching Steam files from Valve. If you quit during a mount, choose the same release again. For CrossOver, deploy the licensed versions you want in NotProton.
+2. In **Runtimes**, stage an official Hadron release. SMM verifies the upstream disk image, stages the signed app and fetches the matching Steam files from Valve. If you quit during a mount, choose the same release again. For CrossOver, choose **Runtimes → CrossOver → Add CrossOver App…** and select the activated app. If NotProton already prepared the build, choose **Import Existing Builds**. SMM verifies the build and fetches its runner components directly.
 3. Quit Steam with **⌘Q**. Choose **Status → Set Up Steam…**. SMM backs up your Steam launcher and installs its compatibility component. macOS may request App Management access. Open Steam normally, then choose a tool under the game’s **Properties → Compatibility**. Enable the per-game override if prompted.
 
 ## Runtimes and settings
@@ -17,7 +17,7 @@ Play Windows Steam games on an Apple Silicon Mac and choose a runtime in each ga
 | CrossOver Rosetta Preview | Exact Rosetta build and preview date | Newest deployed Rosetta preview date |
 | CrossOver stable | Version within its translator | Highest deployed stable version within its translator |
 
-Stable FEX entries appear when a supported stable FEX deployment is available. A new staged Hadron enters Steam’s menu after restart. After changing your CrossOver deployments, quit Steam and choose **Sync Steam Compatibility Tools**. SMM uses a private launcher for each licensed deployment. On the Hadron panel, the HUD, MetalFX, vertical sync and scrolling controls write per-game settings. **Runtimes** also checks releases and downloads packages for Bridgeplay and Protium.
+Stable FEX entries appear when a supported stable FEX deployment is available. A new staged Hadron enters Steam’s menu after restart. Quit Steam before importing a CrossOver build. An active SMM setup publishes new choices automatically. If a stock installer previously took over Steam, use **Status → Set Up Steam…** once after importing. SMM uses a private launcher for each licensed deployment. On the Hadron panel, the HUD, MetalFX, vertical sync and scrolling controls write per-game settings. **Runtimes** also checks releases and downloads packages for Bridgeplay and Protium.
 
 ## Prefix management and recovery
 
@@ -29,4 +29,4 @@ For HoloCure (2420510), **Share HoloCure Save with Hadron…** backs up the curr
 
 ## Releases and source
 
-Each release includes a [Mac acceptance checklist](releases/v0.1.0-alpha.9.md). [Feature research and test history](https://github.com/Destorino5/steam-mac-manager/tree/feature/research-notproton-hadron/research) are retained on their own branch. SMM’s bundled compatibility component is adapted from the open-source NotProton integration. Its corresponding source and notices ship inside the app. [Component credits and build instructions](Provider/NOTICE.md)
+Each release includes a [Mac acceptance checklist](releases/v0.1.0-alpha.10.md). [Feature research and test history](https://github.com/Destorino5/steam-mac-manager/tree/feature/research-notproton-hadron/research) are retained on their own branch. SMM’s bundled compatibility component is adapted from the open-source NotProton integration. Its corresponding source and notices ship inside the app. [Component credits and build instructions](Provider/NOTICE.md)

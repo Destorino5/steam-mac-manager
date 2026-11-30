@@ -55,13 +55,34 @@ struct CrossOverRelease {
         engine = flavor
     }
 
+    static func importReceipts(in support: URL) -> URL {
+        support.appendingPathComponent("Steam Mac Manager/CrossOver Imports/Builds")
+    }
+
+    static func definitions(in support: URL) throws -> [Self] {
+        let stock = support.appendingPathComponent("notproton/tools"), receipts = importReceipts(in: support)
+        func read(_ url: URL) throws -> [Self] {
+            guard try DefaultState.type(url) == .typeRegular,
+                  let size = (try files.attributesOfItem(atPath: url.path)[.size]) as? NSNumber,
+                  size.intValue <= 256 * 1024 else { throw ManagerError("The CrossOver inventory at " + url.path + " is unreadable.") }
+            return try String(contentsOf: url, encoding: .utf8).split(whereSeparator: \.isNewline).compactMap(Self.init(row:))
+        }
+        var rows = [Self]()
+        if try DefaultState.type(stock) != nil { rows = try read(stock) }
+        let stockFamilies = Set(rows.map { $0.build + "/" + $0.engine.rawValue })
+        if let type = try DefaultState.type(receipts) {
+            guard type == .typeDirectory else { throw ManagerError("The CrossOver import receipts folder is occupied.") }
+            for file in try files.contentsOfDirectory(at: receipts, includingPropertiesForKeys: nil).sorted(by: { $0.path < $1.path }) where file.pathExtension == "tsv" {
+                let build = file.deletingPathExtension().lastPathComponent
+                rows += try read(file).filter { $0.build == build && !stockFamilies.contains($0.build + "/" + $0.engine.rawValue) }
+            }
+        }
+        return rows
+    }
+
     static func available(in support: URL) throws -> [Self] {
-        let list = support.appendingPathComponent("notproton/tools")
-        guard let type = try DefaultState.type(list) else { return [] }
-        guard type == .typeRegular else { throw ManagerError("NotProton’s deployed tool list is unreadable.") }
-        let rows = try String(contentsOf: list, encoding: .utf8).split(whereSeparator: \.isNewline)
         var ids = Set<String>()
-        return rows.compactMap(Self.init(row:)).filter { ids.insert($0.source).inserted && $0.runnable(in: support) }.sorted {
+        return try definitions(in: support).filter { $0.runnable(in: support) && ids.insert($0.source).inserted }.sorted {
             let release = $0.version.compare($1.version, options: .numeric)
             if release != .orderedSame { return release == .orderedDescending }
             let a = $0.build.components(separatedBy: "-")[0], b = $1.build.components(separatedBy: "-")[0]
@@ -122,7 +143,7 @@ struct SteamChoice: Codable, Equatable, Identifiable {
 
     func crossOverTarget(in support: URL) throws -> CrossOverRelease {
         guard let target = try CrossOverRelease.available(in: support).first(where: { $0.engine == engine && $0.preview == preview && (pin == nil || $0.build == pin) }) else {
-            throw ManagerError("No installed runner matches \(title). Check its deployment in NotProton.")
+            throw ManagerError("No installed runner matches \(title). Open Runtimes in Steam Mac Manager to import this build.")
         }
         return target
     }

@@ -27,6 +27,25 @@ struct SteamProvider {
         return value
     }
 
+    // A stock installer can replace the entire bundle, including its SMM receipt.
+    // Existing alpha.9 installs have only the backup directory and the opt-in marker.
+    private var savedReference: URL { backups.appendingPathComponent("active-backup") }
+
+    private func previousBackup(for current: String) throws -> String? {
+        if try DefaultState.type(savedReference) == .typeRegular {
+            let id = try String(contentsOf: savedReference, encoding: .utf8)
+            guard UUID(uuidString: id) != nil else { throw ManagerError("The saved Steam backup reference is invalid.") }
+            return id
+        }
+        let marker = config.support.appendingPathComponent("Steam Mac Manager/per-game-tools")
+        guard (try? String(contentsOf: marker, encoding: .utf8)) == "1\n",
+              try DefaultState.type(backups) == .typeDirectory else { return nil }
+        let matches = try files.contentsOfDirectory(at: backups, includingPropertiesForKeys: nil).filter {
+            UUID(uuidString: $0.lastPathComponent) != nil && (try? version($0.appendingPathComponent("Steam.app"))) == current
+        }
+        return matches.count == 1 ? matches[0].lastPathComponent : nil
+    }
+
     var installed: Bool {
         guard let r = try? receipt(),
               let env = plist(bundle.appendingPathComponent("Contents/Info.plist"))["LSEnvironment"] as? [String: Any] else { return false }
@@ -77,14 +96,19 @@ struct SteamProvider {
         if owned, buildID(bundle.appendingPathComponent(library)) == uuid,
            try Release.digest(sig) == Release.digest(bundle.appendingPathComponent(profile)) { return }
         let previous = try receipt()
-        guard owned || (previous == nil && config.host != .other) else {
+        let host = config.host
+        let replacedByKnownTool = host == .notProton || host == .hadron
+        guard owned || replacedByKnownTool || (previous == nil && host == .absent) else {
             throw ManagerError("The Steam launcher has an unrecognized or changed integration. Restore it with its installer before setting up SMM.")
         }
         try verify(bundle)
         let id: String
-        if owned, let previous {
-            guard previous.originalVersion == current else { throw ManagerError("Steam’s launcher version changed. Restore Steam’s current launcher before installing this update.") }
-            id = previous.backup
+        if let saved = try previous?.backup ?? (replacedByKnownTool ? previousBackup(for: current) : nil) {
+            guard previous == nil || previous?.originalVersion == current else { throw ManagerError("Steam’s launcher version changed. Restore Steam’s current launcher before installing this update.") }
+            let old = backups.appendingPathComponent(saved + "/Steam.app")
+            guard try version(old) == current else { throw ManagerError("The saved Steam launcher version differs. Its backup was kept.") }
+            try verify(old)
+            id = saved
         } else {
             id = UUID().uuidString
             let dir = backups.appendingPathComponent(id)
@@ -113,6 +137,7 @@ struct SteamProvider {
             try runProcess("/usr/bin/codesign", ["--force", "--sign", "-", stage.appendingPathComponent("Contents/MacOS/steam_osx").path])
             try runProcess("/usr/bin/codesign", ["--force", "--sign", "-", stage.path])
         }, requireQuit: requireQuit)
+        try Data(id.utf8).write(to: savedReference, options: .atomic)
     }
 
     func restore(requireQuit: () throws -> Void) throws {
@@ -124,5 +149,6 @@ struct SteamProvider {
         guard try version(old) == previous.originalVersion else { throw ManagerError("The saved Steam launcher version differs.") }
         try verify(old)
         try replace(using: old, prepare: { _ in }, requireQuit: requireQuit)
+        if try DefaultState.type(savedReference) == .typeRegular { try files.removeItem(at: savedReference) }
     }
 }

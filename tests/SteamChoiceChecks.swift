@@ -157,6 +157,16 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     }
     let parkedApp = config.notProtonApp.deletingLastPathComponent().appendingPathComponent("Previous NotProton.app")
     try files.moveItem(at: config.notProtonApp, to: parkedApp)
+    let receipts = CrossOverRelease.importReceipts(in: support)
+    let groups = Dictionary(grouping: table.split(whereSeparator: \.isNewline), by: { String($0.split(separator: "\t")[1]) })
+    for (id, rows) in groups { try write(rows.joined(separator: "\n") + "\n", receipts.appendingPathComponent(id + ".tsv")) }
+    let before = try registration.desired()
+    let steamFiles = ["Contents/Info.plist", "Contents/MacOS/notproton.dylib", "Contents/_CodeSignature/CodeResources"]
+    let steamHashes = try steamFiles.map { try Release.digest(config.steamApp.appendingPathComponent($0)) }
+    try files.removeItem(at: list)
+    try check(try registration.afterCrossOverImport {} && before == registration.desired(), "private receipts publish all pins with no stock inventory, application or entries")
+    try check(try steamHashes == steamFiles.map { try Release.digest(config.steamApp.appendingPathComponent($0)) }, "import does not replace or re-sign Steam")
+    try check(!files.fileExists(atPath: list.path) && !files.fileExists(atPath: stockVdf.path), "no stock table or manifest created")
     try cross("fex-preview-" + fx, fx, "fex")
     try cross("rosetta-preview-" + fx, fx, "rosetta")
     let shipped = URL(fileURLWithPath: files.currentDirectoryPath).appendingPathComponent(".build/steam-provider/crossover-run")

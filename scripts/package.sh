@@ -13,8 +13,17 @@ sh scripts/build-fex-runner.sh "$app/Contents/Helpers/FEXRunner"
 xcrun swiftc -swift-version 5 -O -parse-as-library -target arm64-apple-macos14.0 Sources/*.swift -o "$app/Contents/MacOS/SteamMacManager"
 cp -R Resources/adapter "$app/Contents/Resources/"
 if [ "${SMM_PROVIDER_BUILT:-0}" != 1 ]; then sh scripts/prepare-provider.sh; fi
+if [ "${SMM_IMPORTER_SOURCES_READY:-0}" = 1 ]; then
+    sh scripts/build-crossover-importer.sh "$app/Contents/Helpers/CrossOverImporter" --prepared
+else
+    sh scripts/build-crossover-importer.sh "$app/Contents/Helpers/CrossOverImporter"
+fi
+tar -czf "$app/Contents/Resources/CrossOverImporter-source.tar.gz" -C .build/crossover-import-source selected build-crossover-importer.sh original/LICENSE original/NOTICE
 test -s .build/steam-provider/source.tar.gz
 cp -R .build/steam-provider "$app/Contents/Resources/adapter/steam-provider"
+adapter="$app/Contents/Resources/adapter/steam-provider"
+(cd "$adapter" && patch -s -p1 < "$OLDPWD/Provider/crossover-prefix.patch")
+cp Provider/crossover-prefix.patch "$adapter/"
 xcrun clang -arch arm64 -mmacosx-version-min=14.0 -O2 -Wall -Wextra -Werror Helpers/HadronEntry.c -o "$app/Contents/Resources/adapter/hadron-entry"
 /usr/bin/codesign --force --sign - "$app/Contents/Resources/adapter/hadron-entry"
 /usr/bin/codesign --verify --strict "$app/Contents/Resources/adapter/hadron-entry"
