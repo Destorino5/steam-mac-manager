@@ -53,6 +53,15 @@ func checkHadronVersions(in root: URL) throws {
         exit 23
         """ + "\n", run.appendingPathComponent("scripts/steam-run"))
         try write(dlls.map { "file \($0) fixture \($0) \(digest)" }.joined(separator: "\n"), run.appendingPathComponent("steam/valve-packages.manifest"))
+        try executable("""
+        #!/bin/sh
+        set -eu
+        [ "$1" = --install ]
+        mkdir -p "$BRIDGE_DIR"
+        for file in steamclient.dll steamclient64.dll tier0_s64.dll vstdlib_s64.dll; do
+            printf bridge > "$BRIDGE_DIR/$file"
+        done
+        """ + "\n", run.appendingPathComponent("steam/fetch-valve.sh"))
         try runProcess("/usr/bin/codesign", ["--force", "--sign", "-", url.path])
     }
     let installed = config.steamApp.appendingPathComponent("Contents/MacOS/notproton.dylib")

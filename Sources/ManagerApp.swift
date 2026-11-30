@@ -44,9 +44,10 @@ final class Manager: ObservableObject {
 
     func syncSteamChoices(remove: Bool = false, setup: Bool = false) {
         let registration = steamChoices
+        let restoringLauncher = host == .manager
         activity(remove ? "Removing per-game Steam tools…" : "Syncing per-game Steam tools…") {
             let count = try await Task.detached { try registration.sync(remove: remove, installProvider: setup, requireSteamQuit: requireSteamClosed) }.value
-            if remove { return "Your previous Steam setup has been restored." }
+            if remove { return restoringLauncher ? "Your previous Steam setup has been restored." : "Removed the remaining SMM registrations and restored any saved stock tool declarations." }
             return "Synced \(count) compatibility choices. Open Steam and choose one under the game’s Properties → Compatibility."
         }
     }
@@ -272,9 +273,11 @@ struct ManagerWindow: View {
         .confirmationDialog("Set up Steam Mac Manager for Steam?", isPresented: $settingUp) {
             Button("Set Up Steam") { manager.syncSteamChoices(setup: true) }
         } message: { Text("With Steam closed, SMM backs up the current Steam launcher and installs its compatibility integration. Steam will show SMM runtime choices. You can restore the previous launcher here.") }
-        .confirmationDialog("Restore the previous Steam setup?", isPresented: $removingChoices) {
-            Button("Restore Previous Steam Setup") { manager.syncSteamChoices(remove: true) }
-        } message: { Text("This restores the saved Steam launcher and its stock tool declarations. Games using an SMM choice can select another tool in Steam. Runtimes, prefixes and saves stay on disk.") }
+        .confirmationDialog(manager.host == .manager ? "Restore the previous Steam setup?" : "Remove the remaining SMM registrations?", isPresented: $removingChoices) {
+            Button(manager.host == .manager ? "Restore Previous Steam Setup" : "Remove SMM Registrations") { manager.syncSteamChoices(remove: true) }
+        } message: { Text(manager.host == .manager
+            ? "This restores the saved Steam launcher and its stock tool declarations. Games using an SMM choice can select another tool in Steam. Runtimes, prefixes and saves stay on disk."
+            : "This removes the private SMM entries and restores available stock tool declarations. Steam is already using a different launcher setup.") }
     }
 
     @ViewBuilder private var status: some View {
@@ -290,8 +293,10 @@ struct ManagerWindow: View {
                     } else {
                         Button("Set Up Steam…") { settingUp = true }.buttonStyle(.borderedProminent)
                     }
-                    if manager.choicesEnabled || manager.host == .manager {
+                    if manager.host == .manager {
                         Button("Restore Previous Steam Setup…") { removingChoices = true }
+                    } else if manager.choicesEnabled, manager.host != .other, files.fileExists(atPath: manager.steamChoices.tools.path) {
+                        Button("Remove SMM Registrations…") { removingChoices = true }
                     }
                 }.disabled(manager.busy != nil)
                 if installedVersion(.notProton) != nil {

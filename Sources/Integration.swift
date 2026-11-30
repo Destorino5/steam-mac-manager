@@ -106,6 +106,11 @@ struct Integration {
         let np = notProtonApp.appendingPathComponent("Contents/Resources/NotProtonApp_NotProtonApp.bundle/Contents/Resources/payload/notproton.dylib")
         if active == buildID(np) { return .notProton }
         if active == buildID(runtime.appendingPathComponent("steam/notproton.dylib")) { return .hadron }
+        let versions = HadronVersions(config: self)
+        if let builds = try? versions.staged(), builds.contains(where: {
+            let path = $0.id + "/Hadron.app/Contents/SharedSupport/runtime/steam/notproton.dylib"
+            return active == buildID(versions.builds.appendingPathComponent(path))
+        }) { return .hadron }
         return .other
     }
 

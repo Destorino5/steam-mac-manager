@@ -150,6 +150,9 @@ struct SteamChoiceRegistration {
             guard state == nil || (state == .typeRegular && enabled) else { throw ManagerError("The Steam choices settings file is occupied.") }
             let provider = SteamProvider(config: config), migration = SteamMigration(config: config)
             let host = config.host
+            guard host != .other else {
+                throw ManagerError("Steam has an unrecognized or changed integration. Restore it with its installer before changing SMM's registrations.")
+            }
             if remove {
                 let entries = try existing()
                 for dir in entries { _ = try Receipt.read(dir, verify: true) }

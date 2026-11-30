@@ -155,8 +155,18 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     for entry in try files.contentsOfDirectory(at: upstreamTools, includingPropertiesForKeys: nil) where entry.lastPathComponent.hasPrefix("notproton") {
         try files.removeItem(at: entry)
     }
+    let parkedApp = config.notProtonApp.deletingLastPathComponent().appendingPathComponent("Previous NotProton.app")
+    try files.moveItem(at: config.notProtonApp, to: parkedApp)
     try cross("fex-preview-" + fx, fx, "fex")
     try cross("rosetta-preview-" + fx, fx, "rosetta")
+    let shipped = URL(fileURLWithPath: files.currentDirectoryPath).appendingPathComponent(".build/steam-provider/crossover-run")
+    try CrossOverRelease.installLauncher(shipped, in: support)
+    for flavor in ["fex", "rosetta"] {
+        let result = try launch("smm-proton-cx-" + flavor + "-preview-" + fx, gameA, ["getcompatpath"])
+        try check(result.0 == 0 && result.1 == gameA.path + "\n", "bundled CrossOver script resolves Default with just the deployment")
+    }
+    try CrossOverRelease.installLauncher(SteamProvider(config: config).payload.appendingPathComponent("crossover-run"), in: support)
+    try files.moveItem(at: parkedApp, to: config.notProtonApp)
     try files.removeItem(at: support.appendingPathComponent("notproton/runners/crossover-" + fx + "/CrossOver/bin/wineserver-arm64"))
     try check(try launch("smm-proton-cx-fex-preview-" + fx, gameA).0 != 0, "missing pin cannot silently launch Rosetta or another FEX build")
     _ = try registration.sync {}
