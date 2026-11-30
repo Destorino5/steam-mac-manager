@@ -129,6 +129,7 @@ struct SteamChoiceRegistration {
 
     private func storeInventory(current: [SteamChoice]) throws {
         let installed = try existing().map { try Receipt.read($0, verify: false).choice }
+        let deployments = try CrossOverRelease.available(in: config.support)
         let ready = Set(current.map(\.id))
         func priority(_ c: SteamChoice) -> Int {
             if !ready.contains(c.id) { return 8 }
@@ -139,7 +140,11 @@ struct SteamChoiceRegistration {
         let lines = installed.sorted {
             let a = priority($0), b = priority($1)
             return a == b ? $0.id < $1.id : a < b
-        }.map { [$0.id, $0.panelBuild ?? "-", $0.engine.rawValue, $0.title].joined(separator: "\t") + "\n" }.joined()
+        }.map { choice in
+            let source = deployments.first { $0.engine == choice.engine && $0.preview == choice.preview && $0.build == choice.panelBuild }
+            return [choice.id, choice.panelBuild ?? "-", choice.engine.rawValue, choice.title, source?.source ?? "-"]
+                .joined(separator: "\t") + "\n"
+        }.joined()
         try Data(lines.utf8).write(to: inventory, options: .atomic)
     }
 

@@ -61,7 +61,12 @@ for (const form of Object.keys(FORMS)) {
         const names = labels(rows(selected));
         assert.deepEqual(names.filter(name => name.startsWith('Hadron ')).sort(), expected);
         assert(!names.includes('MSync'), selected);
+        assert(!names.some(name => name.includes('Scoped ')), selected);
     }
+    assert(labels(rows('smm-proton-cx-fex-preview-latest')).includes('Scoped FEX plugin'));
+    assert(!labels(rows('smm-proton-cx-fex-preview-latest')).includes('Scoped Rosetta plugin'));
+    assert(labels(rows('smm-proton-cx-rosetta-preview-latest')).includes('Scoped Rosetta plugin'));
+    assert(!labels(rows('smm-proton-cx-rosetta-preview-latest')).includes('Scoped FEX plugin'));
     const hadron = rows(hadronIDs[1]);
     assert.deepEqual(labels(hadron).filter(name => name.startsWith('Hadron ')).sort(), expected);
     assert(!labels(hadron).includes('MSync'));

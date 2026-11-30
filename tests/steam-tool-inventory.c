@@ -6,7 +6,7 @@ static void remove_unlisted_tools(const char *unused) { (void)unused; }
 #undef main
 
 int main(int argc, char **argv) {
-    if (argc < 6 || (argc - 3) % 3 != 0) return 2;
+    if (argc < 7 || (argc - 3) % 4 != 0) return 2;
     const char *names[32], *builds[32], *archs[32], *fex[16];
     // Initialise the fixture's empty default profile before loading our own.
     np_compat_tool_builds(names, builds, archs, 32);
@@ -17,14 +17,14 @@ int main(int argc, char **argv) {
     if (np_compat_ensure_tool_manifest() != 0) return 5;
     size_t count = np_compat_tool_builds(names, builds, archs, 32);
     size_t fex_count = np_compat_fex_tools(fex, 16);
-    for (int i = 3; i < argc; i += 3) {
+    for (int i = 3; i < argc; i += 4) {
         const char *alias = argv[i], *build = argv[i+1], *arch = argv[i+2];
         int match = 0, arm = 0;
         for (size_t j = 0; j < count; j++)
             if (!strcmp(alias, names[j]) && !strcmp(build, builds[j]) && !strcmp(arch, archs[j])) match++;
         for (size_t j = 0; j < fex_count; j++)
             if (!strcmp(alias, fex[j])) arm++;
-        if (match != 1 || arm != (!strcmp(arch, "aarch64"))) {
+        if (match != 1 || arm != (!strcmp(arch, "aarch64")) || strcmp(smm_compat_plugin_source(alias), argv[i+3])) {
             fprintf(stderr, "Incorrect panel metadata for %s (%s, %s)\n", alias, build, arch);
             return 1;
         }

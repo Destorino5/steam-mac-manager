@@ -3,6 +3,13 @@
 #include "dylib/tests/panel-behavior/emit.c"
 #undef main
 
+// Native inventory tests verify these source IDs against the published TSV.
+const char *smm_compat_plugin_source(const char *name) {
+    if (!strcmp(name, "smm-proton-cx-fex-preview-latest")) return "notproton-fex-41303";
+    if (!strcmp(name, "smm-proton-cx-rosetta-preview-latest")) return "notproton-rosetta-41303";
+    return "";
+}
+
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "read-plugin")) {
         char *ready = NULL, *rows = NULL;

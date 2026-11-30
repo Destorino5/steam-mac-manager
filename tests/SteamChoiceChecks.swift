@@ -92,7 +92,7 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
         var args = [tools.deletingLastPathComponent().appendingPathComponent("steam-tools.tsv").path, tools.path]
         for entry in entries where entry.engine != .hadron {
             guard let build = entry.panelBuild else { throw ManagerError("Missing panel metadata") }
-            args += [entry.id, build, entry.engine == .fex ? "aarch64" : "x86_64"]
+            args += [entry.id, build, entry.engine == .fex ? "aarch64" : "x86_64", try entry.crossOverTarget(in: support).source]
         }
         try runProcess(URL(fileURLWithPath: files.currentDirectoryPath).appendingPathComponent(".build/steam-tool-inventory").path, args)
     }
