@@ -1,0 +1,45 @@
+#!/bin/sh
+set -eu
+
+fail() { echo "Steam Mac Manager: $*" >&2; exit 1; }
+case "${1:-}" in
+    getcompatpath|run|waitforexitandrun) ;;
+    *) fail "Unsupported Steam compatibility verb: ${1:-none}" ;;
+esac
+
+# Keep the original compatdata directory, its default pfx, and its sibling games intact.
+base=${STEAM_COMPAT_DATA_PATH:-}
+base=${base%/}
+case "$base" in /*/compatdata/*) ;; *) fail "Steam did not supply a game compatibility data path." ;; esac
+appid=${base##*/}
+case "$appid" in ''|*[!0-9]*) fail "Expected a numeric Steam app ID in $base." ;; esac
+[ "${base%/*}" = "${base%/compatdata/*}/compatdata" ] || fail "Unexpected compatibility data path."
+export STEAM_COMPAT_DATA_PATH="$base/smm-hadron"
+export STEAM_COMPAT_APP_ID="${STEAM_COMPAT_APP_ID:-$appid}"
+[ ! -L "$STEAM_COMPAT_DATA_PATH" ] && [ ! -L "$STEAM_COMPAT_DATA_PATH/pfx" ] ||
+    fail "The managed prefix path points elsewhere."
+if [ "$1" = getcompatpath ]; then
+    printf '%s\n' "$STEAM_COMPAT_DATA_PATH"
+    exit 0
+fi
+
+tool_dir=$(CDPATH='' cd "$(dirname "$0")" && pwd -P)
+IFS= read -r runtime < "$tool_dir/runtime-path" || fail "Register Hadron again from Steam Mac Manager."
+[ -x "$runtime/scripts/steam-run" ] || fail "Hadron moved or is missing. Register its current location."
+# Hadron opens a prefix lock inside this directory before Wine has started.
+mkdir -p "$STEAM_COMPAT_DATA_PATH"
+[ "${SMM_HADRON_HUD:-}" != 1 ] || export MTL_HUD_ENABLED=1
+[ "${SMM_HADRON_SCROLL:-}" != 1 ] || export HADRON_PRECISE_SCROLLING=1
+case "${SMM_HADRON_VSYNC:-}" in game|on|off) export HADRON_VSYNC="$SMM_HADRON_VSYNC" ;; esac
+case "${SMM_HADRON_SCALE:-}" in
+    off) export DXMT_METALFX_SPATIAL_SWAPCHAIN=0 ;;
+    1.5|1.72|2.0|3.0)
+        # Keep unrelated DXMT options supplied by the game or the user.
+        filtered=$(printf '%s' "${DXMT_CONFIG:-}" | awk -v RS=';' '
+            NF && $0 !~ /^[[:space:]]*d3d11\.metalSpatialUpscaleFactor[[:space:]]*=/ {
+                printf "%s;", $0
+            }')
+        export DXMT_CONFIG="${filtered}d3d11.metalSpatialUpscaleFactor=$SMM_HADRON_SCALE"
+        export DXMT_METALFX_SPATIAL_SWAPCHAIN=1 ;;
+esac
+exec "$runtime/scripts/steam-run" "$@"

@@ -1,0 +1,33 @@
+#!/bin/sh
+# Build the native app with Apple's command-line tools or Xcode.
+set -eu
+cd "$(dirname "$0")/.."
+version=$(cat VERSION)
+test -s "releases/v$version.md"
+mkdir -p dist .build
+work=$(mktemp -d "$PWD/.build/package.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+app="$work/Steam Mac Manager.app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+xcrun swiftc -swift-version 5 -O -parse-as-library -target arm64-apple-macos14.0 Sources/*.swift -o "$app/Contents/MacOS/SteamMacManager"
+cp -R Resources/adapter "$app/Contents/Resources/"
+cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>io.github.destorino5.SteamMacManager</string>
+<key>CFBundleName</key><string>Steam Mac Manager</string>
+<key>CFBundleExecutable</key><string>SteamMacManager</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>${version%%-*}</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+PLIST
+plutil -lint "$app/Contents/Info.plist"
+codesign --force --sign - "$app"
+codesign --verify --strict "$app"
+archive="SteamMacManager-$version-arm64.zip"
+/usr/bin/ditto -c -k --keepParent "$app" "$work/$archive"
+mv "$work/$archive" "dist/$archive"
+(cd dist && shasum -a 256 "$archive" > "$archive.sha256")

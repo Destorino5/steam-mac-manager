@@ -1,0 +1,69 @@
+name: Build and test Mac manager
+on:
+  push:
+    branches: [main, feature/notproton-hadron, 'release/**']
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: NotProtonNot/NotProton
+          ref: 04117c3f4e9fff86aeefe72949266a8b1fbe73cb
+          path: .build/upstream-notproton
+          sparse-checkout: |
+            dylib/feats
+            dylib/tests
+          persist-credentials: false
+      - name: Verify the runner and the released plugin grammar
+        run: |
+          sh tests/test-runner.sh
+          sh tests/test-descriptor.sh .build/upstream-notproton
+      - name: Exercise registration, recovery, package selection and prefixes
+        run: |
+          xcrun swiftc -swift-version 5 -parse-as-library Sources/Integration.swift Sources/Catalog.swift Sources/Prefixes.swift tests/CoreChecks.swift -o .build/core-checks
+          .build/core-checks
+      - name: Build and verify the Apple Silicon app
+        run: sh scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SteamMacManager-arm64
+          if-no-files-found: error
+          path: |
+            dist/*
+            releases/*.md
+  prerelease:
+    if: startsWith(github.ref, 'refs/heads/release/v') || startsWith(github.ref, 'refs/tags/v')
+    needs: mac
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: SteamMacManager-arm64
+          path: package
+      - name: Publish the tested commit and its Mac checklist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          version="v$(cat VERSION)"
+          test "${GITHUB_REF_NAME#release/}" = "$version"
+          test -s "releases/$version.md"
+          gh release create "$version" --target "$GITHUB_SHA" --prerelease \
+            --title "Steam Mac Manager $version" --notes-file "releases/$version.md" \
+            package/dist/* "releases/$version.md"
