@@ -185,6 +185,10 @@ struct ManagerWindow: View {
         GroupBox {
             VStack(alignment: .leading, spacing: 10) {
                 LabeledContent("Steam settings provider", value: manager.host.rawValue)
+                if files.fileExists(atPath: files.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/com.redshot.steamplay.guard.plist").path) {
+                    Text("Protium’s Steam guard is configured on this account. It can change compatibility mappings independently. Record your current mappings before testing a tool switch.")
+                        .foregroundStyle(.secondary)
+                }
                 if manager.host != .notProton {
                     Text("Quit Steam. Open NotProton and use Install, Update or Repair to restore its full Compatibility page. Return here after it finishes.")
                         .foregroundStyle(.secondary)
@@ -262,5 +266,5 @@ struct ManagerWindow: View {
 }
 
 @main struct SteamMacManager: App {
-    var body: some Scene { WindowGroup("Steam Mac Manager") { ManagerWindow() } }
+    var body: some Scene { Window("Steam Mac Manager", id: "manager") { ManagerWindow() } }
 }

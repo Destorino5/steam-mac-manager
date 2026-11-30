@@ -157,6 +157,9 @@ struct Integration {
             }
             let present = try validateOwnedFiles()
             try prepare()
+            guard host == .notProton else {
+                throw ManagerError("Steam's settings provider changed during setup. Refresh local status before registering.")
+            }
             let location = Data((runtime.path + "\n").utf8)
             try files.createDirectory(at: plugin.deletingLastPathComponent(), withIntermediateDirectories: true)
             try files.createDirectory(at: tool.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -192,14 +195,27 @@ struct Integration {
 
     func prepareBridge() throws {
         let bridge = support.appendingPathComponent("Hadron/valve/bridge")
-        let names = ["steamclient.dll", "steamclient64.dll", "tier0_s64.dll", "vstdlib_s64.dll"]
-        func ready() -> Bool { names.allSatisfy { ((try? files.attributesOfItem(atPath: bridge.appendingPathComponent($0).path)[.size]) as? NSNumber)?.intValue ?? 0 > 0 } }
+        let manifest = runtime.appendingPathComponent("steam/valve-packages.manifest")
+        let manifestText = try String(contentsOf: manifest, encoding: .utf8)
+        let rows = manifestText.components(separatedBy: .newlines).compactMap { line -> (String, String)? in
+            let fields = line.split(whereSeparator: \.isWhitespace)
+            guard fields.count == 5, fields[0] == "file" else { return nil }
+            return (String(fields[1]), "sha256:" + fields[4])
+        }
+        let required = Set(["steamclient.dll", "steamclient64.dll", "tier0_s64.dll", "vstdlib_s64.dll"])
+        guard required.isSubset(of: Set(rows.map { $0.0 })),
+              rows.allSatisfy({ !$0.0.hasPrefix("/") && !$0.0.split(separator: "/").contains("..") }) else {
+            throw ManagerError("The installed Hadron release has an unfamiliar Steam client manifest.")
+        }
+        func ready() -> Bool {
+            rows.allSatisfy { path, expected in (try? Release.digest(bridge.appendingPathComponent(path))) == expected }
+        }
         if ready() { return }
         let cache = files.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches/Hadron/valve")
         try runProcess("/bin/sh", [runtime.appendingPathComponent("steam/fetch-valve.sh").path, "--install"],
                        environment: ["BRIDGE_DIR": bridge.path, "WORK": cache.path,
-                                     "MANIFEST": runtime.appendingPathComponent("steam/valve-packages.manifest").path])
-        guard ready() else { throw ManagerError("Hadron's fetch completed without the required Steam client files.") }
+                                     "MANIFEST": manifest.path])
+        guard ready() else { throw ManagerError("The fetched Steam client files differ from Hadron's release manifest.") }
     }
 }
 

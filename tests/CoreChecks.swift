@@ -46,6 +46,14 @@ func image(_ fill: UInt8) -> Data {
         try write(np, installed)
         try check(config.host == .notProton, "matching host build")
         try check(armUUID(Data(np.prefix(32))) == nil, "malformed Mach-O rejected")
+        // A fat arm64 image is common in distribution bundles.
+        var fat = Data()
+        for number: UInt32 in [0xcafebabe, 1, 0x0100000c, 0, 28, UInt32(np.count), 0] {
+            var big = number.bigEndian
+            withUnsafeBytes(of: &big) { fat.append(contentsOf: $0) }
+        }
+        fat.append(np)
+        try check(armUUID(fat) == armUUID(np), "universal and thin files identify the same arm64 hook")
         let runner = config.runtime.appendingPathComponent("scripts/steam-run")
         try string("#!/bin/sh\nexit 0\n", runner)
         try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: runner.path)
@@ -69,6 +77,22 @@ func image(_ fill: UInt8) -> Data {
         try check(try String(contentsOf: toolList, encoding: .utf8) == settings, "tool list byte-identical after removal")
         try files.createSymbolicLink(at: config.plugin, withDestinationURL: stock)
         try check(rejects { try config.install {} } && rejects { try config.remove() }, "foreign symlink preserved")
+
+        let required = ["steamclient.dll", "steamclient64.dll", "tier0_s64.dll", "vstdlib_s64.dll"]
+        let bridge = config.support.appendingPathComponent("Hadron/valve/bridge")
+        let sample = root.appendingPathComponent("dll-fixture")
+        try string("fixture", sample)
+        let checksum = try Release.digest(sample).dropFirst(7)
+        let manifest = required.map { "file \($0) package \($0) \(checksum)" }.joined(separator: "\n")
+        try string(manifest, config.runtime.appendingPathComponent("steam/valve-packages.manifest"))
+        let fetch = config.runtime.appendingPathComponent("steam/fetch-valve.sh")
+        try string("set -eu\nmkdir -p \"$BRIDGE_DIR\"\nfor dll in \(required.joined(separator: " ")); do printf fixture > \"$BRIDGE_DIR/$dll\"; done\n", fetch)
+        try config.prepareBridge()
+        try string("corrupted", bridge.appendingPathComponent(required[0]))
+        try config.prepareBridge()
+        try check(try String(contentsOf: bridge.appendingPathComponent(required[0])) == "fixture", "damaged Valve payload recovered")
+        try files.removeItem(at: fetch)
+        try config.prepareBridge() // Verified cached files need no download.
 
         let steam = root.appendingPathComponent("Steam")
         let external = root.appendingPathComponent("External Library")
