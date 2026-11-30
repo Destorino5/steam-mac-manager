@@ -8,7 +8,8 @@ mkdir -p dist .build
 work=$(mktemp -d "$PWD/.build/package.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 app="$work/Steam Mac Manager.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Helpers"
+sh scripts/build-fex-runner.sh "$app/Contents/Helpers/FEXRunner"
 xcrun swiftc -swift-version 5 -O -parse-as-library -target arm64-apple-macos14.0 Sources/*.swift -o "$app/Contents/MacOS/SteamMacManager"
 cp -R Resources/adapter "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<PLIST

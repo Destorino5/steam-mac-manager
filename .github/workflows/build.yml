@@ -41,7 +41,8 @@ jobs:
           sh tests/test-panel.sh .build/upstream-notproton
       - name: Exercise registration, recovery, package selection and prefixes
         run: |
-          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,Prefixes,DefaultState,FEXCheck}.swift tests/{CoreChecks,DefaultStateChecks}.swift -o .build/core-checks
+          sh scripts/build-fex-runner.sh .build/fex-runner native
+          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,Prefixes,DefaultState,FEXCheck,FEXRegistry,FEXTool}.swift tests/{CoreChecks,DefaultStateChecks}.swift -o .build/core-checks
           .build/core-checks
       - name: Build and verify the Apple Silicon app
         run: sh scripts/package.sh

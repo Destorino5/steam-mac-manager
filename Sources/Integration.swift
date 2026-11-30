@@ -139,7 +139,7 @@ struct Integration {
         return (folder != nil, descriptor != nil)
     }
 
-    private func locked<T>(_ operation: () throws -> T) throws -> T {
+    func locked<T>(_ operation: () throws -> T) throws -> T {
         let dir = support.appendingPathComponent("Steam Mac Manager")
         try files.createDirectory(at: dir, withIntermediateDirectories: true)
         let fd = open(dir.appendingPathComponent("registration.lock").path, O_RDWR | O_CREAT | O_NOFOLLOW, 0o600)

@@ -15,6 +15,8 @@ func installedVersion(_ engine: Engine) -> String? {
 final class Manager: ObservableObject {
     @Published var host = SteamHost.absent
     @Published var tools: [String] = []
+    @Published var fexBuilds = [FEXTool]()
+    @Published var registeredFEX = Set<String>()
     @Published var registration = ""
     @Published var hasRegistration = false
     @Published var busy: String?
@@ -34,6 +36,10 @@ final class Manager: ObservableObject {
         let config = integration
         host = config.host
         tools = config.launches
+        let deployed = FEXTool.deployed(in: support)
+        let installed = FEXTool.installed(in: config.tool.deletingLastPathComponent())
+        registeredFEX = Set(installed.map(\.id))
+        fexBuilds = deployed + installed.filter { old in !deployed.contains { $0.id == old.id } }
         do {
             let state = try config.validateOwnedFiles()
             hasRegistration = state.tool || state.plugin
@@ -121,6 +127,25 @@ final class Manager: ObservableObject {
         }
     }
 
+    func changeFEX(_ build: FEXTool, remove: Bool) {
+        let config = integration
+        let tools = config.tool.deletingLastPathComponent()
+        let binary = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/FEXRunner")
+        activity(remove ? "Removing the FEX entry…" : "Registering the FEX entry…") {
+            try self.requireSteamQuit()
+            try await Task.detached {
+                try config.locked {
+                    if remove { try build.remove(in: tools) }
+                    else {
+                        guard config.host == .notProton else { throw ManagerError("Set up NotProton as the Steam settings provider first.") }
+                        try build.register(in: tools, support: config.support, binary: binary)
+                    }
+                }
+            }.value
+            return remove ? "FEX entry removed." : "In Steam, choose “\(build.title)” for the affected game."
+        }
+    }
+
     func backup(_ prefix: GamePrefix) {
         let picker = NSOpenPanel()
         picker.canChooseFiles = false
@@ -139,22 +164,22 @@ final class Manager: ObservableObject {
     func copySwitchReport(_ prefix: GamePrefix) {
         let check = FEXCheck(game: prefix.state, support: support)
         activity("Checking the two prefixes…") {
-            let report = await Task.detached { check.report() }.value
+            let report = await Task.detached { check.report(archive: prefix.archivePhase == .archived ? prefix.url : nil) }.value
             NSPasteboard.general.clearContents()
             guard NSPasteboard.general.setString(report, forType: .string) else { throw ManagerError("Could not copy the switch report.") }
-            return "Switch report copied. It includes module fingerprints, launch times and exit codes."
+            return "Switch report copied. It includes the translator settings, module fingerprints and launch outcomes."
         }
     }
 
     enum Recovery: String {
         case archive = "Archive Default & Start Fresh", restore = "Restore Archive"
-        case finish = "Finish Interrupted Operation", module = "Restore Missing FEX DLL"
+        case finish = "Finish Interrupted Operation", fex = "Repair CrossOver FEX"
         var detail: String {
             switch self {
             case .archive: return "The app moves this game's Default prefix and NotProton records, including its launch log, into a dated archive. CrossOver creates a fresh prefix on its next launch. Local-only saves stay in the archive. Wait for Steam Cloud to finish, then quit Steam."
             case .restore: return "The app returns this archive's prefix, local saves and NotProton records to Default. If a new Default already exists, archive it first."
             case .finish: return "The app completes the moves recorded for this game. Quit Steam before continuing."
-            case .module: return "The app can restore an absent libarm64ecfex.dll from a matching local CrossOver FEX template. It checks the installed build and keeps all existing modules and saves."
+            case .fex: return "The app checks the translator settings against this build’s local CrossOver template. If it recognises the mismatched translator settings, it backs up system.reg and corrects the affected settings. A build that requires a missing DLL can use its own verified copy."
             }
         }
     }
@@ -177,9 +202,12 @@ final class Manager: ObservableObject {
                 case .restore, .finish:
                     try prefix.state.resumeOrRestore(prefix.url)
                     return "Prefix operation complete."
-                case .module:
-                    try check.restoreMissingModule()
-                    return "The missing FEX module was restored. Launch the game twice with the same CrossOver FEX selection in Steam."
+                case .fex:
+                    switch try check.repair() {
+                    case .settings(let backup): return "CrossOver FEX translator settings repaired. Original registry saved at \(backup.path)."
+                    case .module: return "The missing module was restored from this CrossOver build."
+                    case .alreadyMatches: return "The translator settings and files already match this CrossOver FEX template."
+                    }
                 }
             }.value
         }
@@ -198,6 +226,7 @@ struct ManagerWindow: View {
     @StateObject private var manager = Manager()
     @State private var pane: Pane? = .status
     @State private var removing = false
+    @State private var removingFEX: FEXTool?
 
     var body: some View {
         NavigationSplitView {
@@ -225,6 +254,9 @@ struct ManagerWindow: View {
         .alert("Steam Mac Manager", isPresented: Binding(get: { manager.message != nil }, set: { if !$0 { manager.message = nil } })) {
             Button("OK") { manager.message = nil }
         } message: { Text(manager.message ?? "") }
+        .confirmationDialog("Remove this managed CrossOver entry?", isPresented: Binding(get: { removingFEX != nil }, set: { if !$0 { removingFEX = nil } }), presenting: removingFEX) { build in
+            Button("Remove FEX Entry", role: .destructive) { manager.changeFEX(build, remove: true) }
+        } message: { _ in Text("First select another tool for games using this entry, then quit Steam.") }
         .confirmationDialog("Remove the managed Hadron tool and its settings panel?", isPresented: $removing) {
             Button("Remove Registration", role: .destructive) { manager.changeRegistration(remove: true) }
         } message: { Text("Switch games using Hadron (Steam Mac Manager) to another tool before quitting Steam.") }
@@ -253,6 +285,20 @@ struct ManagerWindow: View {
                     Text("Set up a supported, activated CrossOver copy in NotProton to add its variants.").foregroundStyle(.secondary)
                 } else {
                     ForEach(Array(manager.tools.enumerated()), id: \.offset) { _, tool in Text(tool) }
+                }
+                ForEach(manager.fexBuilds) { build in
+                    Divider()
+                    HStack {
+                        Text(build.title).font(.callout)
+                        Spacer()
+                        let installed = manager.registeredFEX.contains(build.id)
+                        Button(installed ? "Refresh FEX Entry" : "Register FEX Entry") { manager.changeFEX(build, remove: false) }
+                            .disabled(manager.busy != nil || manager.host != .notProton)
+                        if installed { Button("Remove…") { removingFEX = build }.disabled(manager.busy != nil) }
+                    }
+                }
+                if !manager.fexBuilds.isEmpty {
+                    Text("This optional Steam entry checks Default’s translator settings before the installer and game start. Quit Steam to register it.").font(.caption).foregroundStyle(.secondary)
                 }
             }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -311,13 +357,16 @@ struct ManagerWindow: View {
                     }
                     if let phase = prefix.archivePhase {
                         let action: Manager.Recovery = phase == .archived ? .restore : .finish
+                        if phase == .archived {
+                            Button("Copy Switch Report") { manager.copySwitchReport(prefix) }.disabled(manager.busy != nil)
+                        }
                         Button(action.rawValue + "…") { manager.recover(prefix, using: action) }.disabled(manager.busy != nil)
                     } else {
                         Button("Back Up…") { manager.backup(prefix) }.disabled(manager.busy != nil || !files.fileExists(atPath: prefix.url.path))
                         Menu("Game State") {
                             Button("Copy Switch Report") { manager.copySwitchReport(prefix) }
                             if prefix.label == "Default" {
-                                Button("Restore Missing FEX DLL…") { manager.recover(prefix, using: .module) }
+                                Button("Repair CrossOver FEX…") { manager.recover(prefix, using: .fex) }
                                 Button("Archive Default & Start Fresh…") { manager.recover(prefix, using: .archive) }
                             }
                         }.fixedSize().disabled(manager.busy != nil)

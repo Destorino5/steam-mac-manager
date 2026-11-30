@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+arch=arm64
+if [ "${2:-}" = native ]; then arch=$(uname -m); fi
+xcrun swiftc -swift-version 5 -O -parse-as-library -target "$arch-apple-macos14.0" \
+    Sources/Integration.swift Sources/Catalog.swift Sources/DefaultState.swift \
+    Sources/FEXRegistry.swift Sources/FEXCheck.swift Sources/FEXTool.swift Helpers/FEXRunner.swift -o "$1"
+/usr/bin/codesign --force --sign - "$1"
+/usr/bin/codesign --verify --strict "$1"
