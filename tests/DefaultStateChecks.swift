@@ -80,5 +80,10 @@ func checkDefaultRecovery(in root: URL) throws {
     try check(try String(contentsOf: local) == "default save" && String(contentsOf: held) == "managed save", "interrupted archive and restore can resume")
     try files.removeItem(at: log); try files.createSymbolicLink(at: log, withDestinationURL: other)
     try check(rejects { _ = try game.startFresh() } && files.fileExists(atPath: local.path), "unexpected sidecar symlink blocks the whole plan before a move")
+    let moved = root.appendingPathComponent("offline game folder")
+    try files.moveItem(at: game.root, to: moved)
+    try check(GamePrefix.list(in: library).contains(where: { $0.url.standardizedFileURL.path == second.standardizedFileURL.path }), "archive discoverable after the entire app-ID folder was removed")
+    try game.resumeOrRestore(second)
+    try check(try String(contentsOf: local) == "new save" && String(contentsOf: moved.appendingPathComponent("pfx/save")) == "default save", "archive can restore a missing game folder")
     print("PASS FEX failure recognition, exact local repair, archive and restore, duplicate state, interruption and locks")
 }

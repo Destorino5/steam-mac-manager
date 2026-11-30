@@ -16,7 +16,7 @@ The managed Hadron tool creates a separate Windows prefix at `steamapps/compatda
 
 **Prefixes** can reveal either directory or make a backup with the game and Steam closed. Each backup is a new folder. To remove integration, switch any affected games to another tool in Steam, quit Steam, then choose **Remove Registration**. This removes the managed Hadron registration and plugin. To return the panel itself to stock Hadron, run Hadron's own **Repair** after removal.
 
-For a CrossOver FEX launch failure, open **Prefixes → Game State → Copy Switch Report** before recovery. It records the FEX module in each prefix and the recent exit codes. **Restore Missing FEX DLL** can restore an absent module from a verified local copy of the same CrossOver build. **Archive Default & Start Fresh** retains both the old Default prefix and its NotProton records, including the log, before the next CrossOver launch creates fresh state. The archive stays in the game's library and can be restored from Prefixes. Local-only saves stay with their original prefix.
+For a CrossOver FEX launch failure, open **Prefixes → Game State → Copy Switch Report** before recovery. It records the FEX module in each prefix and the recent exit codes. **Restore Missing FEX DLL** can restore an absent module from a verified local copy of the same CrossOver build. **Archive Default & Start Fresh** retains both the old Default prefix and its NotProton records, including the log, before the next CrossOver launch creates fresh state. Archives appear in Prefixes and live outside the active app-ID folder under `steamapps/compatdata/smm-default-archives/<appID>`. Local-only saves stay with their original prefix.
 
 ## Releases and research
 

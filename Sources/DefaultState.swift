@@ -6,7 +6,8 @@ import Foundation
 struct DefaultState {
     let root: URL
     var id: String { root.lastPathComponent }
-    var archiveRoot: URL { root.appendingPathComponent("smm-default-archives") }
+    var archiveLibrary: URL { root.deletingLastPathComponent().appendingPathComponent("smm-default-archives") }
+    var archiveRoot: URL { archiveLibrary.appendingPathComponent(id) }
     static let names = ["pfx", "notproton-build", "notproton-disable-hidraw", "notproton-drive-letters",
                         "notproton-game-drive", "notproton-healthy", "notproton-hidden-controllers",
                         "notproton-msync", "notproton-rebuild", "notproton-rebuild-exit", "notproton-run.log",
@@ -30,7 +31,8 @@ struct DefaultState {
     func archive(at folder: URL) throws -> Archive {
         let record = folder.appendingPathComponent("state.json")
         guard folder.deletingLastPathComponent().standardizedFileURL.path == archiveRoot.standardizedFileURL.path,
-              try Self.type(archiveRoot) == .typeDirectory, try Self.type(folder) == .typeDirectory,
+              try Self.type(archiveLibrary) == .typeDirectory, try Self.type(archiveRoot) == .typeDirectory,
+              try Self.type(folder) == .typeDirectory,
               try Self.type(record) == .typeRegular else { throw ManagerError("Unrecognised archive folder.") }
         let archive = try JSONDecoder().decode(Archive.self, from: Data(contentsOf: record))
         guard archive.appID == id, !archive.names.isEmpty, Set(archive.names).count == archive.names.count,
@@ -39,6 +41,8 @@ struct DefaultState {
     }
 
     func archives() throws -> [(URL, Archive)] {
+        guard let libraryType = try Self.type(archiveLibrary) else { return [] }
+        guard libraryType == .typeDirectory else { throw ManagerError("The library's archive location points elsewhere or is occupied.") }
         guard let type = try Self.type(archiveRoot) else { return [] }
         guard type == .typeDirectory else { throw ManagerError("The archive location is occupied.") }
         let folders = try files.contentsOfDirectory(at: archiveRoot, includingPropertiesForKeys: nil)
@@ -58,10 +62,14 @@ struct DefaultState {
         return true
     }
 
-    func offline<T>(_ action: () throws -> T) throws -> T {
+    func offline<T>(createRootIfMissing: Bool = false, _ action: () throws -> T) throws -> T {
         guard !id.isEmpty, id.utf8.allSatisfy({ (48...57).contains($0) }),
-              root.deletingLastPathComponent().lastPathComponent == "compatdata",
-              try Self.type(root) == .typeDirectory else { throw ManagerError("Select a game in a Steam library first.") }
+              root.deletingLastPathComponent().lastPathComponent == "compatdata" else { throw ManagerError("Select a game in a Steam library first.") }
+        if createRootIfMissing, try Self.type(root) == nil {
+            do { try files.createDirectory(at: root, withIntermediateDirectories: false) }
+            catch { guard try Self.type(root) == .typeDirectory else { throw error } }
+        }
+        guard try Self.type(root) == .typeDirectory else { throw ManagerError("This game's data folder is missing or points elsewhere.") }
         var locks = [Int32]()
         defer { for fd in locks { close(fd) } }
         for name in [".notproton-rebuild.lock", ".notproton-prefix.lock"] {
@@ -98,6 +106,9 @@ struct DefaultState {
 
     func startFresh() throws -> URL {
         try offline {
+            guard try !files.contentsOfDirectory(atPath: root.path).contains(where: { $0.hasPrefix("pfx.replaced.") }) else {
+                throw ManagerError("NotProton has an interrupted rebuild for this game. Complete its prefix recovery first.")
+            }
             guard try !archives().contains(where: { $0.1.phase != .archived }) else {
                 throw ManagerError("Finish the pending prefix operation in Prefixes first.")
             }
@@ -118,7 +129,8 @@ struct DefaultState {
     }
 
     func resumeOrRestore(_ folder: URL) throws {
-        try offline {
+        _ = try archive(at: folder)
+        try offline(createRootIfMissing: true) {
             var record = try archive(at: folder)
             if record.phase == .archived {
                 guard try !archives().contains(where: { $0.1.phase != .archived }) else {

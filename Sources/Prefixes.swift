@@ -25,10 +25,12 @@ struct GamePrefix: Identifiable {
 
     static func list(in library: URL) -> [GamePrefix] {
         let root = library.appendingPathComponent("steamapps/compatdata")
-        let dirs = (try? files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        return dirs.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }.flatMap { dir -> [GamePrefix] in
-            let appID = dir.lastPathComponent
+        let live = (try? files.contentsOfDirectory(atPath: root.path)) ?? []
+        let archives = root.appendingPathComponent("smm-default-archives")
+        let archived = (try? DefaultState.type(archives)) == .typeDirectory ? (try? files.contentsOfDirectory(atPath: archives.path)) ?? [] : []
+        return Set(live + archived).sorted { $0.localizedStandardCompare($1) == .orderedAscending }.flatMap { appID -> [GamePrefix] in
             guard !appID.isEmpty, appID.utf8.allSatisfy({ (48...57).contains($0) }) else { return [] }
+            let dir = root.appendingPathComponent(appID)
             let state = DefaultState(root: dir)
             var entries = [("Default", "pfx"), ("Hadron (managed)", "smm-hadron/pfx")].compactMap { label, path -> GamePrefix? in
                 let url = dir.appendingPathComponent(path)
