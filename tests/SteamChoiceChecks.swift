@@ -30,7 +30,7 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
         printf '%s\\n' "$(cat "$dir/build")" "$(cat "$dir/flavor")" "$SMM_TEST_SETTING" "$@" > "$STEAM_COMPAT_DATA_PATH/selected-cross"
         exit 29
         """
-    try testSteamLauncher(config, prior: true, runner: script + "\\n")
+    try testSteamLauncher(config, prior: true, runner: script + "\n")
     let previousPlist = try Data(contentsOf: config.steamApp.appendingPathComponent("Contents/Info.plist"))
     func deploy(_ source: String, _ build: String, _ flavor: String, _ display: String) throws {
         let row = [source, build, flavor, display].joined(separator: "\t") + "\n"
@@ -60,11 +60,23 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     try deploy("notproton-fex-41303", fx, "fex", "CrossOver 2026 11 11-ARM64 - FEX")
     try deploy("notproton-fex-rosetta-41303", fx, "rosetta", "CrossOver 2026 11 11-ARM64 - Rosetta")
     try deploy("notproton-26.3", stable, "rosetta", "CrossOver 26.3")
+    let stockFEX = upstreamTools.appendingPathComponent("notproton-fex-41303")
+    let stockVdf = stockFEX.appendingPathComponent("compatibilitytool.vdf")
+    let parked = stockFEX.appendingPathComponent("compatibilitytool.vdf.smm-parked")
+    let stockText = #""compatibilitytools" { "compat_tools" { "notproton-fex-41303" { "from_oslist" "windows" "to_oslist" "macos" } } }"#
+    try write(stockText, stockVdf)
+    try write("#!/bin/sh\n# notproton CrossOver compatibility tool shim\nexit 99\n", stockFEX.appendingPathComponent("run"), exec: true)
     try check(rejects { _ = try registration.sync { throw ManagerError("Steam open") } }, "registration respects running Steam")
     try check(try registration.sync(installProvider: true) {} == 9 && registration.sync {} == 9, "sync and repeat from alpha.7")
     try check(config.host == .manager && !files.fileExists(atPath: config.tool.path), "SMM installed and legacy registration retired")
     let mapped = try String(contentsOf: mapping, encoding: .utf8)
     try check(mapped.contains("smm-proton-hadron-" + first) && mapped.contains(#""other" { "name" "smm-proton-hadron""#), "only the old game mapping migrated")
+    try check(!files.fileExists(atPath: stockVdf.path) && (try String(contentsOf: parked, encoding: .utf8)) == stockText,
+              "recognized stock declaration parked and intact")
+    let migration = SteamMigration(config: config)
+    try migration.stockDeclarations(restore: true)
+    try check(try String(contentsOf: stockVdf, encoding: .utf8) == stockText, "stock declaration restores exactly")
+    try migration.stockDeclarations(restore: false)
     let expected: Set<String> = ["SMM Hadron 0.4.0", "SMM Hadron 0.4.1", "SMM Hadron Latest", "SMM CrossOver FEX Preview 20261111",
                                  "SMM CrossOver Rosetta Preview 20261111", "SMM CrossOver Rosetta 26.3", "SMM CrossOver FEX Preview Latest",
                                  "SMM CrossOver Rosetta Preview Latest", "SMM CrossOver Rosetta Latest"]

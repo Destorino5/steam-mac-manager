@@ -129,7 +129,7 @@ struct SteamChoiceRegistration {
 
     private func storeInventory(current: [SteamChoice]) throws {
         let installed = try existing().map { try Receipt.read($0, verify: false).choice }
-        let ready = Set(current.map(\\.id))
+        let ready = Set(current.map(\.id))
         func priority(_ c: SteamChoice) -> Int {
             if !ready.contains(c.id) { return 8 }
             if c.pin != nil { return 6 }
@@ -139,7 +139,7 @@ struct SteamChoiceRegistration {
         let lines = installed.sorted {
             let a = priority($0), b = priority($1)
             return a == b ? $0.id < $1.id : a < b
-        }.map { [$0.id, $0.panelBuild ?? "-", $0.engine.rawValue, $0.title].joined(separator: "\\t") + "\\n" }.joined()
+        }.map { [$0.id, $0.panelBuild ?? "-", $0.engine.rawValue, $0.title].joined(separator: "\t") + "\n" }.joined()
         try Data(lines.utf8).write(to: inventory, options: .atomic)
     }
 
@@ -168,7 +168,7 @@ struct SteamChoiceRegistration {
             let retired = try migration.registrations()
             let map = try migration.replacements(choices: ready, deployed: CrossOverRelease.available(in: config.support), oldHost: host)
             // Carry an alpha.8 pin across even if its package is temporarily unavailable.
-            var offered = ready, ids = Set(ready.map(\\.id))
+            var offered = ready, ids = Set(ready.map(\.id))
             for dir in retired where SteamChoice.ownsName(dir.lastPathComponent) {
                 let choice = try Receipt.read(dir, verify: true).choice
                 if ids.insert(choice.id).inserted { offered.append(choice) }
@@ -182,7 +182,7 @@ struct SteamChoiceRegistration {
             try migration.migrateMappings(map)
             try migration.stockDeclarations(restore: false)
             try migration.retire(retired)
-            if state == nil { try Data("1\\n".utf8).write(to: marker, options: .withoutOverwriting) }
+            if state == nil { try Data("1\n".utf8).write(to: marker, options: .withoutOverwriting) }
             return ready.count
         }
     }

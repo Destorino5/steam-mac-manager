@@ -3,6 +3,33 @@
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
+
+// Feed the actual panel output to the shipped adapter the way Mac Steam appends
+// ordinary options. No shell processes the text between these two components.
+function launchHadron(options, hudState) {
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'smm-panel-'));
+    try {
+        const dir = path.join(work, 'staged', 'scripts');
+        const result = path.join(work, 'result');
+        fs.mkdirSync(dir, {recursive:true});
+        const adapter = path.join(work, 'hadron-adapter');
+        fs.copyFileSync('Resources/adapter/tool/run', adapter);
+        fs.chmodSync(adapter, 0o755);
+        fs.writeFileSync(path.join(dir, 'steam-run'), '#!/bin/sh\n' +
+            'printf "%s\\n" "${MTL_HUD_ENABLED:-off}" "$@" > "$SMM_RESULT"\n', {mode:0o755});
+        const args = options ? options.split(' ') : [];
+        assert(!args.includes('env') && !args.includes('%command%'));
+        const env = {...process.env, SMM_RESULT:result, SMM_SELECTED_HADRON:path.dirname(dir),
+            STEAM_COMPAT_DATA_PATH:path.join(work,'steamapps','compatdata','2420510')};
+        delete env.MTL_HUD_ENABLED;
+        delete env.SMM_HADRON_HUD;
+        execFileSync(adapter, ['waitforexitandrun', 'HoloCure.exe', ...args], {env});
+        assert.deepEqual(fs.readFileSync(result,'utf8').trimEnd().split('\n'), [hudState, 'waitforexitandrun', 'HoloCure.exe', '-novid']);
+    } finally { fs.rmSync(work,{recursive:true,force:true}); }
+}
+
 const [upstream, emitter, fixtureHome] = process.argv.slice(2);
 const { panel, details, walk, FORMS } = require(path.resolve(upstream, 'dylib/tests/panel-behavior/harness.js'));
 const [ready, feats] = execFileSync(emitter, ['read-plugin', fixtureHome], { encoding: 'utf8' }).trim().split('\n');
@@ -41,6 +68,9 @@ for (const form of Object.keys(FORMS)) {
     hadron.find(n => n.props.label === hud).props.onChange(true);
     const enabled = written.at(-1).opts;
     assert.equal(enabled, 'SMM_HADRON_HUD=1 -novid');
+    launchHadron(enabled, '1');
+    rows(tool, enabled).find(n => n.props.label === hud).props.onChange(false);
+    launchHadron(written.at(-1).opts, 'off');
     for (const [initial, after] of [
         [enabled, '-novid'], ['env SMM_HADRON_HUD=1 %command%', ''],
         ['env %command%', ''], ['SMM_HADRON_HUD=1 --title "keep two words"', '--title "keep two words"'],
@@ -61,5 +91,5 @@ for (const form of Object.keys(FORMS)) {
     assert.match(written.at(-1).opts, /SMM_HADRON_SCALE=2\.0/);
     assert.match(written.at(-1).opts, /SMM_HADRON_HUD=1/);
     assert(written.at(-1).opts.endsWith(' -novid'));
-    console.log('PASS released NotProton panel', form, '— CrossOver and Hadron rows, HUD toggle and scale');
+    console.log('PASS SMM Steam panel', form, '— CrossOver and Hadron rows, HUD toggle and scale');
 }
