@@ -68,6 +68,15 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
         let vdf = try String(contentsOf: dir.appendingPathComponent("compatibilitytool.vdf"), encoding: .utf8)
         try check(vdf.contains("\"display_name\" \"\(choice.title)\"") && vdf.contains("\"\(choice.id)\""), "published VDF identity")
     }
+    func checkPanelInventory(_ entries: [SteamChoice]) throws {
+        var args = [list.path, tools.path]
+        for entry in entries where entry.engine != .hadron {
+            guard let build = entry.panelBuild else { throw ManagerError("Missing panel metadata") }
+            args += [entry.id, build, entry.engine == .fex ? "aarch64" : "x86_64"]
+        }
+        try runProcess(URL(fileURLWithPath: files.currentDirectoryPath).appendingPathComponent(".build/steam-tool-inventory").path, args)
+    }
+    try checkPanelInventory(choices)
     try check(try Data(contentsOf: config.plugin) == Data(contentsOf: config.pluginSource), "alpha.7 settings upgraded in place")
     let hadronPrefix = "smm-proton-hadron-", latest = hadronPrefix + "latest"
     func hadron(_ id: String, _ game: URL, _ build: String) throws {
@@ -115,6 +124,7 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     let beforeSync = try Data(contentsOf: list)
     _ = try registration.sync {}
     try check(try Data(contentsOf: list) == beforeSync, "NotProton tool list untouched")
+    try checkPanelInventory(registration.desired())
     try cross("fex-stable-latest", "27.1.0.5", "fex")
     try cross("fex-stable-27.1.0.5", "27.1.0.5", "fex")
     try cross("rosetta-preview-27.0.0.41303", "27.0.0.41303", "rosetta")

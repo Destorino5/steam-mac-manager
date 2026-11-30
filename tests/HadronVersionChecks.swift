@@ -104,6 +104,7 @@ func checkHadronVersions(in root: URL) throws {
     for _ in 0..<100 where !files.fileExists(atPath: managed.appendingPathComponent("held").path) { usleep(50000) }
     try check(files.fileExists(atPath: managed.appendingPathComponent("held").path), "registered Steam entry reached selected upstream B")
     _ = try versions.stageApp(third, version: "0.4.2")
+    try check(try HadronVersions.launchDirectory(in: config.support, pin: nil).lastPathComponent == "0.4.10-000000dd", "0.4.10 stays Latest after staging 0.4.2")
     try check(rejects { try versions.activate(a, rollback: true) {} }, "live game lock blocks rollback even if Steam is closed")
     try write("", managed.appendingPathComponent("continue"))
     process.waitUntilExit()
