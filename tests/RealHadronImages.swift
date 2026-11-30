@@ -99,6 +99,7 @@ import Foundation
         try HadronDiskImage.eject(heldMount)
         print("PASS persistent busy preserved both builds and the original runtime selection")
 
+        try interruptedStaging("--interrupt-alpha6", root: root, image: older, older: first, newer: second)
         try interruptedStaging("--interrupt-primary", root: root, image: older, older: first, newer: second)
         try interruptedStaging("--interrupt-private-copy", root: root, image: older, older: first, newer: second)
 

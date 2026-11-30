@@ -24,13 +24,21 @@ extension RealHadronImages {
             return
         }
         guard let digest = try release.package(for: .hadron).digest else { throw ManagerError("Missing test digest.") }
+        func holdAtMount(_ candidate: URL) throws -> Never {
+            guard let actual = HadronDiskImage.mountedVolume(for: candidate) else { throw ManagerError("The test image was not mounted.") }
+            try JSONEncoder().encode([candidate.path, actual.path]).write(to: marker, options: .atomic)
+            while true { sleep(1) }
+        }
+        if mode == "--interrupt-alpha6" {
+            let legacy = files.temporaryDirectory.appendingPathComponent("smm-hadron-" + UUID().uuidString)
+            try files.createDirectory(at: legacy, withIntermediateDirectories: false)
+            try runProcess("/usr/bin/hdiutil", ["attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", legacy.path, image.path])
+            try holdAtMount(image)
+        }
         let interrupted = HadronDiskImage(attach: { candidate, mount in
             if mode == "--interrupt-private-copy", candidate == image { throw ManagerError("Resource busy") }
             try HadronDiskImage.attachReadOnly(candidate, at: mount)
-            guard let actual = HadronDiskImage.mountedVolume(for: candidate) else { throw ManagerError("The test image was not mounted.") }
-            let paths = [candidate.path, actual.path]
-            try JSONEncoder().encode(paths).write(to: marker, options: .atomic)
-            while true { sleep(1) }
+            try holdAtMount(candidate)
         })
         _ = try interrupted.stage(image, digest: digest) { _ in throw ManagerError("The first process reached the copy unexpectedly.") }
     }
@@ -66,12 +74,15 @@ extension RealHadronImages {
         let source = URL(fileURLWithPath: paths[0]), volume = URL(fileURLWithPath: paths[1])
         defer {
             if HadronDiskImage.mountedVolume(for: source, at: volume) != nil { try? HadronDiskImage.eject(volume) }
+            if mode == "--interrupt-alpha6" { _ = rmdir(volume.path) }
         }
-        do {
-            _ = try HadronDiskImage().stage(image, digest: Release.digest(image)) { _ in throw ManagerError("A second writer entered the live stage.") }
-            throw ManagerError("Expected a busy staging lock.")
-        } catch {
-            guard error.localizedDescription.contains("already staging") else { throw error }
+        if mode != "--interrupt-alpha6" {
+            do {
+                _ = try HadronDiskImage().stage(image, digest: Release.digest(image)) { _ in throw ManagerError("A second writer entered the live stage.") }
+                throw ManagerError("Expected a busy staging lock.")
+            } catch {
+                guard error.localizedDescription.contains("already staging") else { throw error }
+            }
         }
         kill(first.processIdentifier, SIGKILL)
         first.waitUntilExit()
@@ -81,12 +92,16 @@ extension RealHadronImages {
         let resumed = try start("--resume")
         resumed.waitUntilExit()
         let after = try versions.selection()
-        guard resumed.terminationStatus == 0, try Set(versions.staged().map(\.id)) == [newer, older],
-              before == after, HadronDiskImage.mountedVolume(for: image) == nil,
-              !files.fileExists(atPath: volume.appendingPathComponent("Hadron.app").path),
-              source.path == image.path || !files.fileExists(atPath: source.path) else {
-            throw ManagerError("A fresh process failed to stage 0.4.0 or left an owned mount behind.")
+        guard resumed.terminationStatus == 0, try Set(versions.staged().map(\.id)) == [newer, older], before == after else {
+            throw ManagerError("A fresh process failed to add 0.4.0 to the existing 0.4.1 setup.")
         }
-        print("PASS \(mode) killed the staging process at a real mount, then a fresh process staged 0.4.0, retained 0.4.1 and released the owned volume")
+        if mode == "--interrupt-alpha6" {
+            guard HadronDiskImage.mountedVolume(for: image, at: volume) != nil else { throw ManagerError("The retry ejected a legacy borrowed mount.") }
+            print("PASS killed alpha.6's hdiutil mount sequence with only 0.4.1 staged, then a fresh manager staged 0.4.0 and left the legacy volume open")
+        } else {
+            guard HadronDiskImage.mountedVolume(for: image) == nil, !files.fileExists(atPath: volume.appendingPathComponent("Hadron.app").path),
+                  source.path == image.path || !files.fileExists(atPath: source.path) else { throw ManagerError("An owned staging mount or fallback copy survived the retry.") }
+            print("PASS \(mode) killed the staging process at a real mount, then a fresh process staged 0.4.0, retained 0.4.1 and released the owned volume")
+        }
     }
 }
