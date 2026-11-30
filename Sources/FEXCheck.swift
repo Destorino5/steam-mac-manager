@@ -141,6 +141,14 @@ struct FEXCheck {
                 if !events.isEmpty { lines.append("\(label)/\(file)\n  " + events.joined(separator: "\n  ")) }
             }
         }
+        let buildNote = managed.appendingPathComponent("smm-hadron-build")
+        if (try? DefaultState.type(buildNote)) == .typeRegular,
+           let raw = try? String(contentsOf: buildNote, encoding: .utf8) {
+            let fields = raw.split(separator: "\n")
+            if fields.count == 2, HadronVersions.validID(String(fields[0])), ["run", "waitforexitandrun"].contains(String(fields[1])) {
+                lines.append("Last managed Hadron launch = \(fields[0]) (\(fields[1]))")
+            }
+        }
         if game.id == HoloCureSaves.appID { lines += HoloCureSaves(game: game).report() }
         return lines.joined(separator: "\n")
     }

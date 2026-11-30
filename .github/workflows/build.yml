@@ -1,10 +1,10 @@
 name: Build and test Mac manager
 on:
   push:
-    branches: [main, feature/notproton-hadron, 'release/**']
+    branches: [main, feature/notproton-hadron, feature/runtime-updates, 'release/**']
     tags: ['v*']
   pull_request:
-    branches: [main]
+    branches: [main, feature/notproton-hadron]
   workflow_dispatch:
 permissions:
   contents: read
@@ -42,7 +42,9 @@ jobs:
       - name: Exercise registration, recovery, package selection and prefixes
         run: |
           sh scripts/build-fex-runner.sh .build/fex-runner native
-          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,Prefixes,DefaultState,HoloCureSaves,FEXCheck,FEXRegistry,FEXTool}.swift tests/{CoreChecks,DefaultStateChecks,HoloCureSaveChecks}.swift -o .build/core-checks
+          xcrun clang -Wall -Wextra -Werror -O2 Helpers/HadronEntry.c -o .build/hadron-entry
+          /usr/bin/codesign --force --sign - .build/hadron-entry
+          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,Prefixes,DefaultState,HoloCureSaves,FEXCheck,FEXRegistry,FEXTool,HadronVersions}.swift tests/{CoreChecks,DefaultStateChecks,HoloCureSaveChecks,HadronVersionChecks}.swift -o .build/core-checks
           .build/core-checks
       - name: Build and verify the Apple Silicon app
         run: sh scripts/package.sh
@@ -53,9 +55,29 @@ jobs:
           path: |
             dist/*
             releases/*.md
+  official-images:
+    if: github.event_name != 'pull_request'
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Stage two official Hadron DMGs using the shipping code
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p .build
+          xcrun clang -Wall -Wextra -Werror -O2 Helpers/HadronEntry.c -o .build/hadron-entry
+          /usr/bin/codesign --force --sign - .build/hadron-entry
+          for version in 0.4.0 0.4.1; do
+            gh api "repos/Broyojo/hadron/releases/tags/v$version" > ".build/hadron-$version.json"
+          done
+          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,Prefixes,DefaultState,HoloCureSaves,FEXCheck,FEXRegistry,FEXTool,HadronVersions}.swift tests/RealHadronImages.swift -o .build/official-images
+          .build/official-images
   prerelease:
     if: startsWith(github.ref, 'refs/tags/v') || (startsWith(github.ref, 'refs/heads/release/v') && github.event.created)
-    needs: mac
+    needs: [mac, official-images]
     runs-on: ubuntu-latest
     permissions:
       contents: write

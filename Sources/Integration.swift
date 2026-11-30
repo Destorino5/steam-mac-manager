@@ -161,6 +161,7 @@ struct Integration {
                 throw ManagerError("Steam's settings provider changed during setup. Refresh local status before registering.")
             }
             let location = Data((runtime.path + "\n").utf8)
+            let keepSelected = try present.tool && HadronVersions(config: self).selection().current != nil
             try files.createDirectory(at: plugin.deletingLastPathComponent(), withIntermediateDirectories: true)
             try files.createDirectory(at: tool.deletingLastPathComponent(), withIntermediateDirectories: true)
             let stage = tool.deletingLastPathComponent().appendingPathComponent(".smm-" + UUID().uuidString)
@@ -173,7 +174,7 @@ struct Integration {
             if !present.plugin { try Data(contentsOf: pluginSource).write(to: plugin, options: .withoutOverwriting) }
             do {
                 if present.tool {
-                    try location.write(to: tool.appendingPathComponent("runtime-path"), options: .atomic)
+                    if !keepSelected { try location.write(to: tool.appendingPathComponent("runtime-path"), options: .atomic) }
                     try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.appendingPathComponent("run").path)
                 } else {
                     try files.moveItem(at: stage, to: tool)
@@ -195,6 +196,12 @@ struct Integration {
 
     func prepareBridge() throws {
         let bridge = support.appendingPathComponent("Hadron/valve/bridge")
+        let cache = files.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches/Hadron/valve")
+        try Self.prepareBridge(runtime: runtime, destination: bridge, cache: cache)
+    }
+
+    static func prepareBridge(runtime: URL, destination bridge: URL, cache: URL, seed: URL? = nil,
+                              allowDownload: Bool = true) throws {
         let manifest = runtime.appendingPathComponent("steam/valve-packages.manifest")
         let manifestText = try String(contentsOf: manifest, encoding: .utf8)
         let rows = manifestText.components(separatedBy: .newlines).compactMap { line -> (String, String)? in
@@ -204,14 +211,24 @@ struct Integration {
         }
         let required = Set(["steamclient.dll", "steamclient64.dll", "tier0_s64.dll", "vstdlib_s64.dll"])
         guard required.isSubset(of: Set(rows.map { $0.0 })),
-              rows.allSatisfy({ !$0.0.hasPrefix("/") && !$0.0.split(separator: "/").contains("..") }) else {
+              rows.allSatisfy({ !$0.0.hasPrefix("/") && !$0.0.split(separator: "/").contains("..") && $0.1.range(of: #"^sha256:[0-9a-f]{64}$"#, options: .regularExpression) != nil }) else {
             throw ManagerError("The installed Hadron release has an unfamiliar Steam client manifest.")
         }
         func ready() -> Bool {
             rows.allSatisfy { path, expected in (try? Release.digest(bridge.appendingPathComponent(path))) == expected }
         }
         if ready() { return }
-        let cache = files.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches/Hadron/valve")
+        if let seed {
+            for (name, digest) in rows {
+                let from = seed.appendingPathComponent(name), to = bridge.appendingPathComponent(name)
+                if (try? Release.digest(from)) == digest, try DefaultState.type(to) == nil {
+                    try files.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try files.copyItem(at: from, to: to)
+                }
+            }
+            if ready() { return }
+        }
+        guard allowDownload else { throw ManagerError("The staged build's Steam bridge failed verification. Stage its official package again.") }
         try runProcess("/bin/sh", [runtime.appendingPathComponent("steam/fetch-valve.sh").path, "--install"],
                        environment: ["BRIDGE_DIR": bridge.path, "WORK": cache.path,
                                      "MANIFEST": manifest.path])

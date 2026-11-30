@@ -92,25 +92,29 @@ struct DefaultState {
         for base in prefixRoots {
             guard try has("pfx", in: base) else { continue }
             let prefix = base.appendingPathComponent("pfx")
-            let attrs = try files.attributesOfItem(atPath: prefix.path)
-            guard let dev = attrs[.systemNumber] as? NSNumber, let ino = attrs[.systemFileNumber] as? NSNumber else {
-                throw ManagerError("Could not determine which Wine session owns the prefix.")
-            }
-            let server = "/tmp/.wine-\(getuid())/server-\(String(dev.uint64Value, radix: 16))-\(String(ino.uint64Value, radix: 16))"
-            if files.fileExists(atPath: server) {
-                let task = Process(), output = Pipe()
-                task.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
-                task.arguments = ["-t", "+D", server]
-                task.standardOutput = output; task.standardError = output
-                try task.run()
-                let bytes = output.fileHandleForReading.readDataToEndOfFile()
-                task.waitUntilExit()
-                guard bytes.isEmpty, task.terminationStatus == 1 else {
-                    throw ManagerError("Wine may still be using this prefix. Close the game and its Wine tools, then retry.")
-                }
-            }
+            try Self.requireIdleWine(prefix)
         }
         return try action()
+    }
+
+    static func requireIdleWine(_ prefix: URL) throws {
+        let attrs = try files.attributesOfItem(atPath: prefix.path)
+        guard let dev = attrs[.systemNumber] as? NSNumber, let ino = attrs[.systemFileNumber] as? NSNumber else {
+            throw ManagerError("Could not determine which Wine session owns the prefix.")
+        }
+        let server = "/tmp/.wine-\(getuid())/server-\(String(dev.uint64Value, radix: 16))-\(String(ino.uint64Value, radix: 16))"
+        if files.fileExists(atPath: server) {
+            let task = Process(), output = Pipe()
+            task.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
+            task.arguments = ["-t", "+D", server]
+            task.standardOutput = output; task.standardError = output
+            try task.run()
+            let bytes = output.fileHandleForReading.readDataToEndOfFile()
+            task.waitUntilExit()
+            guard bytes.isEmpty, task.terminationStatus == 1 else {
+                throw ManagerError("Wine may still be using this prefix. Close the game and its Wine tools, then retry.")
+            }
+        }
     }
 
     func startFresh() throws -> URL {

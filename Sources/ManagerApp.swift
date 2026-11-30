@@ -24,6 +24,11 @@ final class Manager: ObservableObject {
     @Published var releases: [Engine: Release] = [:]
     @Published var catalogErrors: [Engine: String] = [:]
     @Published var prefixes: [GamePrefix] = []
+    @Published var hadronReleases: [Release] = []
+    @Published var hadronBuilds: [HadronBuild] = []
+    @Published var activeHadron: String?
+    @Published var previousHadron: String?
+    @Published var hadronStateError: String?
 
     let support = files.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
     var integration: Integration {
@@ -47,6 +52,17 @@ final class Manager: ObservableObject {
         } catch {
             hasRegistration = false
             registration = error.localizedDescription
+        }
+        let versions = HadronVersions(config: config)
+        do {
+            let choice = try versions.selection()
+            activeHadron = choice.current
+            previousHadron = choice.previous
+            hadronBuilds = try versions.staged()
+            hadronStateError = nil
+        } catch {
+            hadronBuilds = []
+            hadronStateError = error.localizedDescription
         }
         prefixes = GamePrefix.libraries(in: support.appendingPathComponent("Steam")).flatMap { GamePrefix.list(in: $0) }
     }
@@ -79,27 +95,64 @@ final class Manager: ObservableObject {
                     self.catalogErrors[engine] = failure
                 }
             }
+            do { self.hadronReleases = try await Release.hadronReleases() }
+            catch {
+                if self.hadronReleases.isEmpty, let current = self.releases[.hadron] { self.hadronReleases = [current] }
+                self.catalogErrors[.hadron] = error.localizedDescription
+            }
             return nil
         }
     }
 
     func updateAvailable(_ engine: Engine) -> Bool {
-        guard let latest = releases[engine], let current = installedVersion(engine) else { return false }
+        let selected = engine == .hadron ? activeHadron?.components(separatedBy: "-").first : nil
+        guard let latest = releases[engine], let current = selected ?? installedVersion(engine) else { return false }
         return latest.version.compare(current, options: .numeric) == .orderedDescending
     }
 
     func download(_ engines: [Engine]) {
         let selected = engines.compactMap { e in releases[e].map { (e, $0) } }
-        let root = packages
+        let root = packages, versions = HadronVersions(config: integration)
         activity("Downloading and verifying packages…") {
             var completed = [URL](), failures = [String]()
+            var staged: String?
             for (engine, release) in selected {
-                do { completed.append(try await release.download(engine, into: root)) }
+                do {
+                    let package = try await release.download(engine, into: root)
+                    if engine == .hadron {
+                        let build = try await Task.detached { try versions.stageImage(package, release: release) }.value
+                        staged = "Hadron \(build.label) is staged. Activate it in Runtimes after quitting Steam."
+                    } else { completed.append(package) }
+                }
                 catch { failures.append("\(engine.rawValue) — \(error.localizedDescription)") }
             }
             if !completed.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(completed) }
-            if failures.isEmpty { return nil }
-            return failures.joined(separator: "\n")
+            if failures.isEmpty { return staged }
+            return ([staged].compactMap { $0 } + failures).joined(separator: "\n")
+        }
+    }
+
+    func stageHadron(_ release: Release) {
+        let versions = HadronVersions(config: integration), root = packages
+        activity("Staging Hadron \(release.version)…") {
+            let image = try await release.download(.hadron, into: root)
+            let build = try await Task.detached { try versions.stageImage(image, release: release) }.value
+            return "Staged Hadron \(build.label). Quit Steam when you are ready to activate it."
+        }
+    }
+
+    func switchHadron(_ build: String, rollback: Bool) {
+        let versions = HadronVersions(config: integration)
+        activity(rollback ? "Rolling back managed Hadron…" : "Activating managed Hadron…") {
+            try self.requireSteamQuit()
+            try await Task.detached {
+                try versions.activate(build, rollback: rollback) {
+                    if !NSRunningApplication.runningApplications(withBundleIdentifier: "com.valvesoftware.steam").isEmpty {
+                        throw ManagerError("Quit Steam with ⌘Q before switching Hadron builds.")
+                    }
+                }
+            }.value
+            return "Hadron (Steam Mac Manager) now uses \(build). Open Steam and launch the game normally."
         }
     }
 
@@ -346,11 +399,36 @@ struct ManagerWindow: View {
                         Text(engine.role).foregroundStyle(.secondary)
                         let current = installedVersion(engine) ?? "Not installed"
                         let latest = manager.releases[engine]?.version ?? "Unknown"
-                        Text("Installed  \(current)     Latest  \(latest)").font(.callout.monospacedDigit())
+                        Text("Installed app  \(current)     Latest  \(latest)").font(.callout.monospacedDigit())
+                        if engine == .hadron {
+                            Text("Steam uses  \(manager.activeHadron ?? (manager.hasRegistration ? "Installed Hadron app" : "Not registered"))").font(.callout)
+                            if let previous = manager.previousHadron { Text("Rollback build  \(previous)").font(.callout) }
+                            if let error = manager.hadronStateError { Text(error).foregroundStyle(.secondary) }
+                        }
                         if let error = manager.catalogErrors[engine] { Text(error).foregroundStyle(.secondary) }
                     }
                     Spacer()
-                    Button("Download") { manager.download([engine]) }.disabled(manager.busy != nil || manager.releases[engine] == nil)
+                    if engine == .hadron {
+                        VStack(alignment: .trailing, spacing: 6) {
+                            Menu("Stage Release…") {
+                                ForEach(manager.hadronReleases, id: \.tag_name) { release in
+                                    Button("Hadron " + release.version) { manager.stageHadron(release) }
+                                }
+                            }.disabled(manager.busy != nil || manager.hadronReleases.isEmpty)
+                            Menu("Activate Staged Build…") {
+                                ForEach(manager.hadronBuilds) { build in
+                                    Button(build.label) { manager.switchHadron(build.id, rollback: false) }
+                                        .disabled(manager.activeHadron == build.id)
+                                }
+                            }.disabled(manager.busy != nil || manager.hadronBuilds.isEmpty || !manager.hasRegistration)
+                            if let previous = manager.previousHadron {
+                                Button("Roll Back to " + previous) { manager.switchHadron(previous, rollback: true) }
+                                    .disabled(manager.busy != nil || !manager.hasRegistration)
+                            }
+                        }.fixedSize()
+                    } else {
+                        Button("Download") { manager.download([engine]) }.disabled(manager.busy != nil || manager.releases[engine] == nil)
+                    }
                 }.padding(6)
             }
         }

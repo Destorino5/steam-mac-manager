@@ -6,9 +6,15 @@ Choose a Windows runtime in the Mac Steam client and configure each game in **Pr
 
 The Apple Silicon prototype targets NotProton 1.2.9 and Hadron 0.4.1. Hadron requires macOS 27 or later. Download the arm64 app ZIP from the [testing releases](https://github.com/Destorino5/steam-mac-manager/releases). Extract the app and open it. This testing build is ad-hoc signed. If macOS requires Developer ID verification, you can build the same commit locally with Apple's command-line tools using `sh scripts/package.sh`; the ZIP is in `dist/`.
 
-1. Install the upstream apps into `/Applications` or your user's `Applications` folder. **Runtimes** can check official GitHub releases and download verified packages for NotProton, Hadron, Bridgeplay and Protium. Open the package in Finder to install an upstream app. Bridgeplay and Protium are download-only in this release.
+1. Install the upstream apps into `/Applications` or your user's `Applications` folder. **Runtimes** can check official GitHub releases and download verified packages for NotProton, Hadron, Bridgeplay and Protium. Use Finder for initial app installation. Once Hadron is registered, its managed Steam runtime can be updated separately in Runtimes. NotProton, Bridgeplay and Protium have package download controls.
 2. Quit Steam with **⌘Q**. If **Status → Steam settings provider** shows Hadron or a changed integration, use **Open NotProton**. In NotProton, use its **Install**, **Update** or **Repair** action for the Steam integration. Enable the CrossOver variants you want there. Return to the manager and click **Refresh local status**. Choose **Register Hadron** once the provider reads **NotProton**. A clean setup may download Hadron's required Steam files from Valve.
 3. Reopen Steam. On a test game choose **Properties → Compatibility → Force the use of a specific Steam Play compatibility tool**. Select **Hadron (Steam Mac Manager)**. Its controls appear under **Developer**. Select an installed CrossOver variant to see NotProton's usual controls. The Status window verifies files on disk. The release checklist verifies what Steam displays and what the game actually uses.
+
+### Updating managed Hadron
+
+**Runtimes → Hadron → Stage Release…** downloads an official Hadron disk image and prepares a versioned copy with its Steam client files. Staging can run during play. After quitting Steam, choose **Activate Staged Build…**. The **Steam uses** line gives the selected runtime. The first change keeps a copy of the runtime from the installed Hadron app. Switching between distinct builds enables **Roll Back to…**, which works offline. Either action applies to every game using the managed Hadron entry. The manager can be closed during play.
+
+**Prefixes → Game State → Copy Switch Report** includes the most recent managed Hadron build launched for that game. The runtime copies use separate support folders under Steam Mac Manager/Hadron/Builds and share Hadron’s user games.conf. Settings selected in Steam still belong to the existing managed entry. [Mac upgrade and rollback checklist](releases/v0.1.0-alpha.6.md)
 
 ### Prefixes and removal
 
@@ -30,4 +36,4 @@ For a recurring failure, quit Steam and open **Status → CrossOver options supp
 
 ## Releases and research
 
-Each version has its own [Mac acceptance checklist](releases/v0.1.0-alpha.5.md). Builds require a checklist matching `VERSION`. The CI job tests the launcher, NotProton's released settings parser, registration and prefix handling before producing an arm64 app. Long-form research and live test reports are retained on the [feature research branch](https://github.com/Destorino5/steam-mac-manager/tree/feature/research-notproton-hadron/research). Use the release tag to reproduce a testing build.
+Each version has its own [Mac acceptance checklist](releases/v0.1.0-alpha.6.md). Builds require a checklist matching `VERSION`. The CI job tests the launcher, NotProton's released settings parser, registration and prefix handling before producing an arm64 app. Long-form research and live test reports are retained on the [feature research branch](https://github.com/Destorino5/steam-mac-manager/tree/feature/research-notproton-hadron/research). Use the release tag to reproduce a testing build.

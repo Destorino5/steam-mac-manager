@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import Darwin
 
 enum Engine: String, CaseIterable, Identifiable {
     case notProton = "NotProton", hadron = "Hadron", bridgeplay = "Bridgeplay", protium = "Protium"
@@ -52,7 +53,22 @@ struct Release: Decodable {
     }
 
     static func latest(_ engine: Engine) async throws -> Release {
-        let url = URL(string: "https://api.github.com/repos/\(engine.repository)/releases/latest")!
+        let bytes = try await metadata(engine, endpoint: "releases/latest")
+        return try JSONDecoder().decode(Release.self, from: bytes)
+    }
+
+    static func hadronReleases() async throws -> [Release] {
+        struct Published: Decodable { let tag_name: String; let draft: Bool; let prerelease: Bool; let assets: [Asset] }
+        let bytes = try await metadata(.hadron, endpoint: "releases?per_page=20")
+        let entries = try JSONDecoder().decode([Published].self, from: bytes)
+        let releases = entries.filter { !$0.draft && !$0.prerelease }.map { Release(tag_name: $0.tag_name, assets: $0.assets) }
+        return releases.filter {
+            $0.version.compare("0.4.0", options: .numeric) != .orderedAscending && (try? $0.package(for: .hadron)) != nil
+        }.sorted { $0.version.compare($1.version, options: .numeric) == .orderedDescending }
+    }
+
+    private static func metadata(_ engine: Engine, endpoint: String) async throws -> Data {
+        let url = URL(string: "https://api.github.com/repos/\(engine.repository)/\(endpoint)")!
         var request = URLRequest(url: url)
         request.setValue("SteamMacManager", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 30
@@ -60,7 +76,7 @@ struct Release: Decodable {
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             throw ManagerError("GitHub release check failed (HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)).")
         }
-        return try JSONDecoder().decode(Release.self, from: bytes)
+        return bytes
     }
 
     static func digest(_ url: URL) throws -> String {
@@ -76,11 +92,9 @@ struct Release: Decodable {
         let folder = root.appendingPathComponent(engine.rawValue).appendingPathComponent(version)
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
         let destination = folder.appendingPathComponent(asset.name)
-        if files.fileExists(atPath: destination.path) {
-            guard try Self.digest(destination) == asset.digest else {
-                throw ManagerError("The saved package failed verification. Move it aside in Finder and retry.")
-            }
-            return destination
+        if let type = try DefaultState.type(destination) {
+            guard type == .typeRegular else { throw ManagerError("The saved package path is occupied.") }
+            if try Self.digest(destination) == asset.digest { return destination }
         }
         var request = URLRequest(url: asset.browser_download_url)
         request.timeoutInterval = 90
@@ -90,10 +104,20 @@ struct Release: Decodable {
               try Self.digest(downloaded) == asset.digest else {
             throw ManagerError("The download failed or its SHA-256 differed from GitHub's release metadata.")
         }
-        do { try files.moveItem(at: downloaded, to: destination) }
-        catch {
-            guard (try? Self.digest(destination)) == asset.digest else { throw error }
-        }
+        // Publish only verified bytes. A failed replacement leaves the original cached file available for inspection.
+        let staged = folder.appendingPathComponent(".download-" + UUID().uuidString)
+        defer { try? files.removeItem(at: staged) }
+        try files.moveItem(at: downloaded, to: staged)
+        try Self.publishDownload(staged, to: destination, digest: asset.digest!)
         return destination
     }
+    static func publishDownload(_ staged: URL, to destination: URL, digest: String) throws {
+        guard try DefaultState.type(staged) == .typeRegular, try Self.digest(staged) == digest else {
+            throw ManagerError("The staged package failed its SHA-256 check.")
+        }
+        let type = try DefaultState.type(destination)
+        guard type == nil || type == .typeRegular else { throw ManagerError("The saved package path is occupied.") }
+        guard rename(staged.path, destination.path) == 0 else { throw ManagerError("Could not publish the verified package.") }
+    }
+
 }

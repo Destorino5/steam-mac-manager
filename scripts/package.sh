@@ -12,6 +12,9 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Helpers"
 sh scripts/build-fex-runner.sh "$app/Contents/Helpers/FEXRunner"
 xcrun swiftc -swift-version 5 -O -parse-as-library -target arm64-apple-macos14.0 Sources/*.swift -o "$app/Contents/MacOS/SteamMacManager"
 cp -R Resources/adapter "$app/Contents/Resources/"
+xcrun clang -arch arm64 -mmacosx-version-min=14.0 -O2 -Wall -Wextra -Werror Helpers/HadronEntry.c -o "$app/Contents/Resources/adapter/hadron-entry"
+/usr/bin/codesign --force --sign - "$app/Contents/Resources/adapter/hadron-entry"
+/usr/bin/codesign --verify --strict "$app/Contents/Resources/adapter/hadron-entry"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
