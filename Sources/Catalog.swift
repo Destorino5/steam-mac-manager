@@ -15,8 +15,8 @@ enum Engine: String, CaseIterable, Identifiable {
     }
     var role: String {
         switch self {
-        case .notProton: return "Steam settings and CrossOver runners"
-        case .hadron: return "Managed Steam compatibility tool"
+        case .notProton: return "Optional licensed CrossOver deployments"
+        case .hadron: return "Windows games on Apple Silicon"
         case .bridgeplay, .protium: return "Download only in this alpha"
         }
     }

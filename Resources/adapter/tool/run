@@ -33,6 +33,18 @@ fi
 [ -x "$runtime/scripts/steam-run" ] || fail "Hadron moved or is missing. Register its current location."
 # Hadron opens a prefix lock inside this directory before Wine has started.
 mkdir -p "$STEAM_COMPAT_DATA_PATH"
+# Mac Steam appends ordinary launch options after the game. Consume just our
+# four known settings; keep the verb, executable and other argv boundaries.
+n=$#
+while [ "$n" -gt 0 ]; do
+    arg=$1
+    shift
+    case "$arg" in
+        SMM_HADRON_HUD=1|SMM_HADRON_SCROLL=1|SMM_HADRON_VSYNC=game|SMM_HADRON_VSYNC=on|SMM_HADRON_VSYNC=off|SMM_HADRON_SCALE=off|SMM_HADRON_SCALE=1.5|SMM_HADRON_SCALE=1.72|SMM_HADRON_SCALE=2.0|SMM_HADRON_SCALE=3.0) export "$arg" ;;
+        *) set -- "$@" "$arg" ;;
+    esac
+    n=$((n-1))
+done
 [ "${SMM_HADRON_HUD:-}" != 1 ] || export MTL_HUD_ENABLED=1
 [ "${SMM_HADRON_SCROLL:-}" != 1 ] || export HADRON_PRECISE_SCROLLING=1
 case "${SMM_HADRON_VSYNC:-}" in game|on|off) export HADRON_VSYNC="$SMM_HADRON_VSYNC" ;; esac

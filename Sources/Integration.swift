@@ -66,6 +66,7 @@ func buildID(_ path: URL) -> Data? {
 }
 
 enum SteamHost: String {
+    case manager = "Steam Mac Manager"
     case notProton = "NotProton"
     case hadron = "Hadron"
     case absent = "No compatibility panel installed"
@@ -95,6 +96,7 @@ struct Integration {
         }
     }
     var host: SteamHost {
+        if SteamProvider(config: self).installed { return .manager }
         let contents = steamApp.appendingPathComponent("Contents")
         let installed = contents.appendingPathComponent("MacOS/notproton.dylib")
         let env = plist(contents.appendingPathComponent("Info.plist"))["LSEnvironment"] as? [String: String]
@@ -117,7 +119,7 @@ struct Integration {
         guard type == .typeRegular else { throw ManagerError("Another settings file occupies " + plugin.path) }
         let data = try Data(contentsOf: plugin)
         let current = try Data(contentsOf: pluginSource)
-        guard try data == current || Release.digest(plugin) == "sha256:a4c89d3da30a3ec875e2310b02d76cf16b58872c69151c937523510e66ccf599" else {
+        guard try data == current || ["sha256:a4c89d3da30a3ec875e2310b02d76cf16b58872c69151c937523510e66ccf599", "sha256:625a96009b4462f20bcab4434d30743436c98d2b716b0f88a66d3af65a40042c"].contains(Release.digest(plugin)) else {
             throw ManagerError("The installed Hadron settings file has been edited. Its contents were kept.")
         }
         return data
@@ -142,7 +144,7 @@ struct Integration {
                 let target = tool.appendingPathComponent(name)
                 guard try kind(target) == .typeRegular else { throw ManagerError("An unfamiliar file occupies " + target.path) }
                 let same = files.contentsEqual(atPath: target.path, andPath: resources.appendingPathComponent("tool/" + name).path)
-                let knownRun = try !same && name == "run" && Release.digest(target) == "sha256:6615e657a5941489758ba18f3d45c8b566dd1c4fb3d98e6895554ccc030eeefd"
+                let knownRun = try !same && name == "run" && ["sha256:6615e657a5941489758ba18f3d45c8b566dd1c4fb3d98e6895554ccc030eeefd", "sha256:3b495eebdc775a2aef376abbf829e95f45c17d6cea86e0370b5eda3111b9967e"].contains(Release.digest(target))
                 guard same || knownRun else {
                     throw ManagerError("The installed \(name) differs from this release. It was left in place.")
                 }
@@ -162,60 +164,6 @@ struct Integration {
         defer { close(fd) }
         guard lockf(fd, F_TLOCK, 0) == 0 else { throw ManagerError("Another registration is in progress.") }
         return try operation()
-    }
-
-    func install(prepare: () throws -> Void) throws {
-        try locked {
-            guard host == .notProton else { throw ManagerError("Use Install, Update or Repair in NotProton, then refresh here.") }
-            let present = try validateOwnedFiles()
-            let keepSelected = try present.tool && HadronVersions(config: self).selection().current != nil
-            if !keepSelected {
-                guard files.isExecutableFile(atPath: runtime.appendingPathComponent("scripts/steam-run").path) else {
-                    throw ManagerError("Install the official Hadron.app in Applications first.")
-                }
-                try prepare()
-            }
-            guard host == .notProton else {
-                throw ManagerError("Steam's settings provider changed during setup. Refresh local status before registering.")
-            }
-            let location = Data((runtime.path + "\n").utf8)
-            try files.createDirectory(at: plugin.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try files.createDirectory(at: tool.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let stage = tool.deletingLastPathComponent().appendingPathComponent(".smm-" + UUID().uuidString)
-            defer { try? files.removeItem(at: stage) }
-            if !present.tool {
-                try files.copyItem(at: resources.appendingPathComponent("tool"), to: stage)
-                try location.write(to: stage.appendingPathComponent("runtime-path"))
-                try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stage.appendingPathComponent("run").path)
-            }
-            try installPanel()
-            do {
-                if present.tool {
-                    if !keepSelected { try location.write(to: tool.appendingPathComponent("runtime-path"), options: .atomic) }
-                    try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.appendingPathComponent("run").path)
-                } else {
-                    try files.moveItem(at: stage, to: tool)
-                }
-            } catch {
-                if !present.plugin { try? files.removeItem(at: plugin) }
-                throw error
-            }
-        }
-    }
-
-    func remove() throws {
-        try locked {
-            let present = try validateOwnedFiles()
-            if present.tool { try files.removeItem(at: tool) }
-            let choicesEnabled = (try? String(contentsOf: support.appendingPathComponent("Steam Mac Manager/per-game-tools"), encoding: .utf8)) == "1\n"
-            if present.plugin && !choicesEnabled { try files.removeItem(at: plugin) }
-        }
-    }
-
-    func prepareBridge() throws {
-        let bridge = support.appendingPathComponent("Hadron/valve/bridge")
-        let cache = files.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches/Hadron/valve")
-        try Self.prepareBridge(runtime: runtime, destination: bridge, cache: cache)
     }
 
     static func prepareBridge(runtime: URL, destination bridge: URL, cache: URL, seed: URL? = nil,

@@ -1,4 +1,6 @@
 // Exercise only NotProton's on-disk tool inventory, with the released test stubs.
+// The unused original test main also exercises its obsolete stock-file cleanup.
+static void remove_unlisted_tools(const char *unused) { (void)unused; }
 #define main upstream_compatcheck_main
 #include "dylib/tests/compatcheck.c"
 #undef main
@@ -8,7 +10,11 @@ int main(int argc, char **argv) {
     const char *names[32], *builds[32], *archs[32], *fex[16];
     // Initialise the fixture's empty default profile before loading our own.
     np_compat_tool_builds(names, builds, archs, 32);
-    if (np_compat_load_tool_list(argv[1], argv[2]) < 1 || np_compat_adopt_tools(argv[2]) < 1) return 3;
+    if (np_compat_load_tool_list(argv[1], argv[2]) < 1) return 3;
+    if (strcmp(np_compat_fallback_tool_name(), "smm-proton-hadron-latest") ||
+        !np_compat_runs_tool("'/Users/test/Steam Mac Manager/compatibilitytools.d/smm-proton-hadron-latest'/run waitforexitandrun game.exe") ||
+        np_compat_runs_tool("'/Users/test/Steam/compatibilitytools.d/notproton'/run waitforexitandrun game.exe")) return 4;
+    if (np_compat_ensure_tool_manifest() != 0) return 5;
     size_t count = np_compat_tool_builds(names, builds, archs, 32);
     size_t fex_count = np_compat_fex_tools(fex, 16);
     for (int i = 3; i < argc; i += 3) {
@@ -23,6 +29,6 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
-    puts("PASS released NotProton discovered the SMM manifests with the exact CrossOver build and translator for the Steam panel");
+    puts("PASS SMM provider only registered its inventory, selected Hadron Latest and distinguished each CrossOver translator");
     return 0;
 }

@@ -4,7 +4,7 @@ import Foundation
 struct SteamChoiceRegistration {
     let config: Integration
     let binary: URL
-    var tools: URL { config.tool.deletingLastPathComponent() }
+    var tools: URL { config.support.appendingPathComponent("Steam Mac Manager/compatibilitytools.d") }
     private var marker: URL { config.support.appendingPathComponent("Steam Mac Manager/per-game-tools") }
     var enabled: Bool { (try? String(contentsOf: marker, encoding: .utf8)) == "1\n" }
 
@@ -109,7 +109,10 @@ struct SteamChoiceRegistration {
             try files.createDirectory(at: stage, withIntermediateDirectories: false)
             let next = try record(for: choice, in: stage)
             if next != old {
-                if choice.engine == .hadron, let pin = choice.pin { try HadronVersions(config: config).verifyForSteam(pin) }
+                if choice.engine == .hadron, let pin = choice.pin,
+                   try HadronVersions(config: config).staged().contains(where: { $0.id == pin }) {
+                    try HadronVersions(config: config).verifyForSteam(pin)
+                }
                 replacements.append((stage, dest, old != nil))
             }
         }
@@ -122,37 +125,75 @@ struct SteamChoiceRegistration {
         for dir in retire { try DefaultState.move(dir, to: work.appendingPathComponent("old-" + dir.lastPathComponent)) }
     }
 
-    func sync(remove: Bool = false, requireSteamQuit: () throws -> Void) throws -> Int {
+    private var inventory: URL { tools.deletingLastPathComponent().appendingPathComponent("steam-tools.tsv") }
+
+    private func storeInventory(current: [SteamChoice]) throws {
+        let installed = try existing().map { try Receipt.read($0, verify: false).choice }
+        let ready = Set(current.map(\\.id))
+        func priority(_ c: SteamChoice) -> Int {
+            if !ready.contains(c.id) { return 8 }
+            if c.pin != nil { return 6 }
+            if c.engine == .hadron { return 0 }
+            return c.preview ? 3 : 1
+        }
+        let lines = installed.sorted {
+            let a = priority($0), b = priority($1)
+            return a == b ? $0.id < $1.id : a < b
+        }.map { [$0.id, $0.panelBuild ?? "-", $0.engine.rawValue, $0.title].joined(separator: "\\t") + "\\n" }.joined()
+        try Data(lines.utf8).write(to: inventory, options: .atomic)
+    }
+
+    func sync(remove: Bool = false, installProvider: Bool = false, requireSteamQuit: () throws -> Void) throws -> Int {
         try config.locked {
             try requireSteamQuit()
             let state = try DefaultState.type(marker)
             guard state == nil || (state == .typeRegular && enabled) else { throw ManagerError("The Steam choices settings file is occupied.") }
-            if !remove && config.host != .notProton { throw ManagerError("Set up NotProton as the Steam settings provider first.") }
-            let choices = remove ? [] : try desired()
-            // Steam can fall back to its default if a mapped manifest disappears.
-            // Keep previously registered IDs until explicit removal, even if the
-            // upstream is briefly unavailable or the pinned package was removed.
-            let stale = remove ? try existing() : []
-            let retirePanel = try remove && DefaultState.type(config.tool) == nil && config.panelData() != nil
-            if choices.contains(where: { $0.engine == .hadron }) { try config.installPanel() }
-            try requireSteamQuit()
-            try publish(choices, retire: stale)
+            let provider = SteamProvider(config: config), migration = SteamMigration(config: config)
+            let host = config.host
             if remove {
-                if retirePanel { try files.removeItem(at: config.plugin) }
+                let entries = try existing()
+                for dir in entries { _ = try Receipt.read(dir, verify: true) }
+                _ = try config.panelData()
+                if host == .manager { try provider.restore(requireQuit: requireSteamQuit) }
+                try migration.stockDeclarations(restore: true)
+                try publish([], retire: entries)
+                if try DefaultState.type(inventory) != nil { try files.removeItem(at: inventory) }
+                if try config.panelData() != nil { try files.removeItem(at: config.plugin) }
                 if state != nil { try files.removeItem(at: marker) }
-            } else if state == nil { try Data("1\n".utf8).write(to: marker, options: .withoutOverwriting) }
-            return choices.count
+                return 0
+            }
+            guard installProvider || host == .manager else { throw ManagerError("Use Set Up Steam to install the SMM compatibility integration.") }
+            let ready = try desired()
+            guard !ready.isEmpty else { throw ManagerError("Stage a Hadron release in Runtimes or deploy a supported CrossOver build in NotProton, then sync.") }
+            let retired = try migration.registrations()
+            let map = try migration.replacements(choices: ready, deployed: CrossOverRelease.available(in: config.support), oldHost: host)
+            // Carry an alpha.8 pin across even if its package is temporarily unavailable.
+            var offered = ready, ids = Set(ready.map(\\.id))
+            for dir in retired where SteamChoice.ownsName(dir.lastPathComponent) {
+                let choice = try Receipt.read(dir, verify: true).choice
+                if ids.insert(choice.id).inserted { offered.append(choice) }
+            }
+            try CrossOverRelease.installLauncher(provider.payload.appendingPathComponent("crossover-run"), in: config.support)
+            if offered.contains(where: { $0.engine == .hadron }) { try config.installPanel() }
+            try publish(offered, retire: [])
+            try storeInventory(current: ready)
+            try requireSteamQuit()
+            if installProvider { try provider.install(requireQuit: requireSteamQuit) }
+            try migration.migrateMappings(map)
+            try migration.stockDeclarations(restore: false)
+            try migration.retire(retired)
+            if state == nil { try Data("1\\n".utf8).write(to: marker, options: .withoutOverwriting) }
+            return ready.count
         }
     }
 
-    // The existing Latest entry resolves at launch. New pinned manifests are ready
-    // for Steam's next scan, including when staging finishes during play.
     func afterHadronStage() throws {
         guard enabled else { return }
         try config.locked {
-            guard enabled, config.host == .notProton else { return }
+            guard enabled, config.host == .manager else { return }
             try config.installPanel()
             try publish(desired(hadronOnly: true), retire: [])
+            try storeInventory(current: desired())
         }
     }
 }

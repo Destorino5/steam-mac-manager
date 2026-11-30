@@ -12,6 +12,9 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Helpers"
 sh scripts/build-fex-runner.sh "$app/Contents/Helpers/FEXRunner"
 xcrun swiftc -swift-version 5 -O -parse-as-library -target arm64-apple-macos14.0 Sources/*.swift -o "$app/Contents/MacOS/SteamMacManager"
 cp -R Resources/adapter "$app/Contents/Resources/"
+if [ "${SMM_PROVIDER_BUILT:-0}" != 1 ]; then sh scripts/prepare-provider.sh; fi
+test -s .build/steam-provider/source.tar.gz
+cp -R .build/steam-provider "$app/Contents/Resources/adapter/steam-provider"
 xcrun clang -arch arm64 -mmacosx-version-min=14.0 -O2 -Wall -Wextra -Werror Helpers/HadronEntry.c -o "$app/Contents/Resources/adapter/hadron-entry"
 /usr/bin/codesign --force --sign - "$app/Contents/Resources/adapter/hadron-entry"
 /usr/bin/codesign --verify --strict "$app/Contents/Resources/adapter/hadron-entry"

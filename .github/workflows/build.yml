@@ -1,20 +1,20 @@
 name: Build and test Mac manager
 on:
   push:
-    branches: [main, feature/notproton-hadron, feature/runtime-updates, feature/per-game-compatibility, 'release/**']
+    branches: [main, feature/notproton-hadron, feature/runtime-updates, feature/per-game-compatibility, feature/standalone-steam-tools, 'release/**']
     tags: ['v*']
   pull_request:
-    branches: [main, feature/notproton-hadron, feature/runtime-updates]
+    branches: [main, feature/notproton-hadron, feature/runtime-updates, feature/per-game-compatibility]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/feature/per-game-compatibility' || github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/feature/') || github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
   mac:
     runs-on: macos-15
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,24 +26,14 @@ jobs:
           path: .build/upstream-hadron
           sparse-checkout: scripts
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: NotProtonNot/NotProton
-          ref: 04117c3f4e9fff86aeefe72949266a8b1fbe73cb
-          path: .build/upstream-notproton
-          sparse-checkout: |
-            dylib/feats
-            dylib/core
-            dylib/resolver
-            dylib/util
-            dylib/tests
-          persist-credentials: false
+      - name: Build the standalone provider and corresponding source
+        run: sh scripts/prepare-provider.sh
       - name: Verify the runner and the released plugin grammar
         run: |
           sh tests/test-runner.sh
           sh tests/test-hadron-switch.sh .build/upstream-hadron
-          sh tests/test-descriptor.sh .build/upstream-notproton
-          sh tests/test-panel.sh .build/upstream-notproton
+          sh tests/test-descriptor.sh .build/steam-provider-source
+          sh tests/test-panel.sh .build/steam-provider-source
       - uses: actions/checkout@v4
         with:
           ref: bc53eadff129c1d7e5e8ec8bed5a6ffd500046a1
@@ -52,16 +42,16 @@ jobs:
           persist-credentials: false
       - name: Exercise registration, recovery, package selection and prefixes
         run: |
-          np=.build/upstream-notproton
+          np=.build/steam-provider-source
           python3 "$np/dylib/embed_script.py" "$np/dylib/feats/compat_run.sh" .build/compat_run.h RUN_SCRIPT
           xcrun clang -std=c17 -I"$np" -I"$np/dylib" -I.build tests/steam-tool-inventory.c -o .build/steam-tool-inventory
           sh scripts/build-fex-runner.sh .build/fex-runner native
           xcrun clang -Wall -Wextra -Werror -O2 Helpers/HadronEntry.c -o .build/hadron-entry
           /usr/bin/codesign --force --sign - .build/hadron-entry
-          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,Prefixes,DefaultState,HoloCureSaves,FEXCheck,FEXRegistry,FEXTool,SteamChoices,SteamChoiceRegistration,HadronDiskImage,HadronVersions}.swift tests/{CoreChecks,DefaultStateChecks,HoloCureSaveChecks,HadronVersionChecks,SteamChoiceChecks}.swift -o .build/core-checks
+          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,Prefixes,DefaultState,HoloCureSaves,FEXCheck,FEXRegistry,FEXTool,SteamProvider,PrivateCrossOver,SteamMigration,SteamChoices,SteamChoiceRegistration,HadronDiskImage,HadronVersions}.swift tests/{ProviderFixture,LegacyFixture,CoreChecks,DefaultStateChecks,HoloCureSaveChecks,HadronVersionChecks,SteamChoiceChecks}.swift -o .build/core-checks
           .build/core-checks
       - name: Build and verify the Apple Silicon app
-        run: sh scripts/package.sh
+        run: SMM_PROVIDER_BUILT=1 sh scripts/package.sh
       - uses: actions/upload-artifact@v4
         with:
           name: SteamMacManager-arm64
@@ -81,6 +71,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Build the standalone provider
+        run: sh scripts/prepare-provider.sh
       - name: Record the test environment
         run: sw_vers
       - name: Read the two official release manifests
@@ -96,7 +88,7 @@ jobs:
           sh scripts/build-fex-runner.sh .build/fex-runner native
           xcrun clang -Wall -Wextra -Werror -O2 Helpers/HadronEntry.c -o .build/hadron-entry
           /usr/bin/codesign --force --sign - .build/hadron-entry
-          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,Prefixes,DefaultState,HoloCureSaves,FEXCheck,FEXRegistry,FEXTool,SteamChoices,SteamChoiceRegistration,HadronDiskImage,HadronVersions}.swift tests/{RealHadronImages,HadronInterruptedStage}.swift -o .build/official-images
+          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,Prefixes,DefaultState,HoloCureSaves,FEXCheck,FEXRegistry,FEXTool,SteamProvider,PrivateCrossOver,SteamMigration,SteamChoices,SteamChoiceRegistration,HadronDiskImage,HadronVersions}.swift tests/{ProviderFixture,RealHadronImages,HadronInterruptedStage}.swift -o .build/official-images
           .build/official-images
   prerelease:
     if: startsWith(github.ref, 'refs/tags/v') || (startsWith(github.ref, 'refs/heads/release/v') && github.event.created)

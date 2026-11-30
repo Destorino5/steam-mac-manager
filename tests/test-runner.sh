@@ -33,10 +33,10 @@ chmod +x "$runtime/scripts/steam-run"
 export STEAM_COMPAT_DATA_PATH="$base/"
 [ "$("$tool/run" getcompatpath)" = "$base/smm-hadron" ]
 [ ! -e "$base/smm-hadron" ]
-export SMM_HADRON_HUD=1 SMM_HADRON_VSYNC=off SMM_HADRON_SCROLL=1 SMM_HADRON_SCALE=2.0
+unset SMM_HADRON_HUD SMM_HADRON_VSYNC SMM_HADRON_SCROLL SMM_HADRON_SCALE
 export DXMT_CONFIG='d3d11.metalSpatialUpscaleFactor=1.5;dxgi.foo=7'
 code=0
-"$tool/run" waitforexitandrun '/A game/Play.exe' '-novid' '$(false) "quoted"' || code=$?
+"$tool/run" waitforexitandrun '/A game/Play.exe' '-novid' '$(false) "quoted"' SMM_HADRON_HUD=1 SMM_HADRON_VSYNC=off SMM_HADRON_SCROLL=1 SMM_HADRON_SCALE=2.0 || code=$?
 [ "$code" = 27 ]
 [ "$(cat "$base/pfx/local-save")" = important ]
 [ "$(cat "$base/smm-hadron/pfx/save")" = hadron ]

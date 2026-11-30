@@ -5,8 +5,11 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     let binary = URL(fileURLWithPath: files.currentDirectoryPath).appendingPathComponent(".build/fex-runner")
     let registration = SteamChoiceRegistration(config: config, binary: binary)
     let tools = registration.tools, support = config.support
+    let upstreamTools = config.tool.deletingLastPathComponent()
     let list = support.appendingPathComponent("notproton/tools"), original = try Data(contentsOf: list)
-    let legacy = try Data(contentsOf: config.tool.appendingPathComponent("runtime-path"))
+    let mapping = support.appendingPathComponent("Steam/config/config.vdf")
+    let oldMapping = #""root" { "CompatToolMapping" { "2420510" { "name" "smm-proton-hadron" "priority" "250" } } "other" { "name" "smm-proton-hadron" } }"#
+    try Data(oldMapping.utf8).write(to: mapping)
     let alpha7 = URL(fileURLWithPath: files.currentDirectoryPath).appendingPathComponent(".build/alpha7/Resources/adapter")
     try Data(contentsOf: alpha7.appendingPathComponent("tool/run")).write(to: config.tool.appendingPathComponent("run"))
     try Data(contentsOf: alpha7.appendingPathComponent("plugins/" + Integration.descriptor)).write(to: config.plugin)
@@ -19,18 +22,7 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
         try Data(text.utf8).write(to: url)
         if exec { try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path) }
     }
-    func deploy(_ source: String, _ build: String, _ flavor: String, _ display: String) throws {
-        let row = [source, build, flavor, display].joined(separator: "\t") + "\n"
-        table = row + table
-        try write(table, list)
-        let dir = tools.appendingPathComponent(source)
-        try write(build + "\n", dir.appendingPathComponent("build"))
-        try write(flavor + "\n", dir.appendingPathComponent("flavor"))
-        let cx = support.appendingPathComponent("notproton/runners/crossover-" + build + "/CrossOver")
-        let wine = flavor == "fex" ? "lib/wine/aarch64-unix/wine.app/Contents/MacOS/wine" : "lib/wine/x86_64-unix/wine"
-        let server = flavor == "fex" ? "bin/wineserver-arm64" : "bin/wineserver"
-        for path in [wine, server] { try write("fixture", cx.appendingPathComponent(path), exec: true) }
-        let script = """
+    let script = """
         #!/bin/sh
         set -eu
         dir=$(dirname "$0")
@@ -38,6 +30,19 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
         printf '%s\\n' "$(cat "$dir/build")" "$(cat "$dir/flavor")" "$SMM_TEST_SETTING" "$@" > "$STEAM_COMPAT_DATA_PATH/selected-cross"
         exit 29
         """
+    try testSteamLauncher(config, prior: true, runner: script + "\\n")
+    let previousPlist = try Data(contentsOf: config.steamApp.appendingPathComponent("Contents/Info.plist"))
+    func deploy(_ source: String, _ build: String, _ flavor: String, _ display: String) throws {
+        let row = [source, build, flavor, display].joined(separator: "\t") + "\n"
+        table = row + table
+        try write(table, list)
+        let dir = upstreamTools.appendingPathComponent(source)
+        try write(build + "\n", dir.appendingPathComponent("build"))
+        try write(flavor + "\n", dir.appendingPathComponent("flavor"))
+        let cx = support.appendingPathComponent("notproton/runners/crossover-" + build + "/CrossOver")
+        let wine = flavor == "fex" ? "lib/wine/aarch64-unix/wine.app/Contents/MacOS/wine" : "lib/wine/x86_64-unix/wine"
+        let server = flavor == "fex" ? "bin/wineserver-arm64" : "bin/wineserver"
+        for path in [wine, server] { try write("fixture", cx.appendingPathComponent(path), exec: true) }
         try write(script + "\n", dir.appendingPathComponent("run"), exec: true)
     }
     func launch(_ id: String, _ game: URL, _ args: [String] = ["waitforexitandrun", "menu", "two words"]) throws -> (Int32, String) {
@@ -56,7 +61,10 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     try deploy("notproton-fex-rosetta-41303", fx, "rosetta", "CrossOver 2026 11 11-ARM64 - Rosetta")
     try deploy("notproton-26.3", stable, "rosetta", "CrossOver 26.3")
     try check(rejects { _ = try registration.sync { throw ManagerError("Steam open") } }, "registration respects running Steam")
-    try check(try registration.sync {} == 9 && registration.sync {} == 9, "sync and repeat from alpha.7")
+    try check(try registration.sync(installProvider: true) {} == 9 && registration.sync {} == 9, "sync and repeat from alpha.7")
+    try check(config.host == .manager && !files.fileExists(atPath: config.tool.path), "SMM installed and legacy registration retired")
+    let mapped = try String(contentsOf: mapping, encoding: .utf8)
+    try check(mapped.contains("smm-proton-hadron-" + first) && mapped.contains(#""other" { "name" "smm-proton-hadron""#), "only the old game mapping migrated")
     let expected: Set<String> = ["SMM Hadron 0.4.0", "SMM Hadron 0.4.1", "SMM Hadron Latest", "SMM CrossOver FEX Preview 20261111",
                                  "SMM CrossOver Rosetta Preview 20261111", "SMM CrossOver Rosetta 26.3", "SMM CrossOver FEX Preview Latest",
                                  "SMM CrossOver Rosetta Preview Latest", "SMM CrossOver Rosetta Latest"]
@@ -69,7 +77,7 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
         try check(vdf.contains("\"display_name\" \"\(choice.title)\"") && vdf.contains("\"\(choice.id)\""), "published VDF identity")
     }
     func checkPanelInventory(_ entries: [SteamChoice]) throws {
-        var args = [list.path, tools.path]
+        var args = [tools.deletingLastPathComponent().appendingPathComponent("steam-tools.tsv").path, tools.path]
         for entry in entries where entry.engine != .hadron {
             guard let build = entry.panelBuild else { throw ManagerError("Missing panel metadata") }
             args += [entry.id, build, entry.engine == .fex ? "aarch64" : "x86_64"]
@@ -103,7 +111,7 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     try registration.afterHadronStage()
     try hadron(hadronPrefix + first, gameA, first)
     try hadron(hadronPrefix + third, gameB, third)
-    try check(try Data(contentsOf: config.tool.appendingPathComponent("runtime-path")) == legacy, "per-game dispatch never switched the global runtime pointer")
+    try check(!files.fileExists(atPath: config.tool.path), "no global runtime entry")
 
     // Independent dates per translator. A numeric stable version never enters either preview family.
     let newer = "27.0.0.40900-fex"
@@ -131,7 +139,13 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     let panelDir = tools.appendingPathComponent("smm-proton-cx-fex-preview-latest")
     try check(try String(contentsOf: panelDir.appendingPathComponent("build"), encoding: .utf8) == newer + "\n", "Latest panel metadata updated on sync")
     // Loss of the exact pin must fail closed, while the surviving Latest keeps its own family.
-    try files.removeItem(at: tools.appendingPathComponent("notproton-fex-41303/run"))
+    // Remove every stock tool. The licensed deployments and their TSV remain.
+    for entry in try files.contentsOfDirectory(at: upstreamTools, includingPropertiesForKeys: nil) where entry.lastPathComponent.hasPrefix("notproton") {
+        try files.removeItem(at: entry)
+    }
+    try cross("fex-preview-" + fx, fx, "fex")
+    try cross("rosetta-preview-" + fx, fx, "rosetta")
+    try files.removeItem(at: support.appendingPathComponent("notproton/runners/crossover-" + fx + "/CrossOver/bin/wineserver-arm64"))
     try check(try launch("smm-proton-cx-fex-preview-" + fx, gameA).0 != 0, "missing pin cannot silently launch Rosetta or another FEX build")
     _ = try registration.sync {}
     try check(try launch("smm-proton-cx-fex-preview-" + fx, gameA).0 != 0, "unavailable pin keeps its Steam identity after sync")
@@ -144,7 +158,8 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     try files.removeItem(at: extra)
     _ = try registration.sync(remove: true) {}
     try check(!registration.enabled && !files.fileExists(atPath: panelDir.path) && (try String(contentsOf: foreign, encoding: .utf8)) == "mine", "scoped removal")
-    try check(try Data(contentsOf: config.tool.appendingPathComponent("runtime-path")) == legacy, "legacy registration retained")
+    try check(config.host == .notProton && !files.fileExists(atPath: config.tool.path), "previous launcher restored without re-registering legacy SMM")
+    try check(try Data(contentsOf: config.steamApp.appendingPathComponent("Contents/Info.plist")) == previousPlist, "exact prior launcher restored")
     try original.write(to: list)
     print("PASS nine Steam choices, native dispatch, per-game pins and Latest, independent Preview dates and stable numeric versions, future stable FEX, panel refresh, old registration and scoped removal")
 }

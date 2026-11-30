@@ -11,7 +11,7 @@ struct HadronVersions {
     let config: Integration
     var root: URL { config.support.appendingPathComponent("Steam Mac Manager/Hadron") }
     var builds: URL { root.appendingPathComponent("Builds") }
-    private var pointer: URL { config.tool.appendingPathComponent("runtime-path") }
+    var pointer: URL { config.tool.appendingPathComponent("runtime-path") }
     private var helper: URL { config.resources.appendingPathComponent("hadron-entry") }
     private let runtimePath = "Hadron.app/Contents/SharedSupport/runtime"
     private let bridgePath = "Support/valve/bridge"
@@ -33,7 +33,7 @@ struct HadronVersions {
         id.range(of: #"^[0-9]+(?:\.[0-9]+)+-[0-9a-f]{8}\z"#, options: .regularExpression) != nil
     }
 
-    private func info(_ app: URL) throws -> HadronBuild {
+    func info(_ app: URL) throws -> HadronBuild {
         let runtime = app.appendingPathComponent("Contents/SharedSupport/runtime")
         func line(_ name: String) throws -> String {
             let url = runtime.appendingPathComponent(name)
@@ -73,7 +73,7 @@ struct HadronVersions {
         return (nil, nil)
     }
 
-    private func directories(create: Bool) throws -> Bool {
+    func directories(create: Bool) throws -> Bool {
         for dir in [root.deletingLastPathComponent(), root, builds] {
             if try DefaultState.type(dir) == nil {
                 guard create else { return false }
@@ -125,7 +125,7 @@ struct HadronVersions {
         _ = try verified(builds.appendingPathComponent(id), id: id)
     }
 
-    private func verified(_ folder: URL, id: String) throws -> HadronBuild {
+    func verified(_ folder: URL, id: String) throws -> HadronBuild {
         let app = folder.appendingPathComponent("Hadron.app")
         guard try DefaultState.type(folder) == .typeDirectory, try DefaultState.type(app) == .typeDirectory else {
             throw ManagerError("The selected Hadron build is missing.")
@@ -213,7 +213,7 @@ struct HadronVersions {
         }
     }
 
-    private func idle() throws {
+    func idle() throws {
         // The native entry holds launch.lock for the entire managed child process. Also cover
         // old registrations and orphaned Wine sessions after an interrupted Steam shutdown.
         let base = config.support.appendingPathComponent("Hadron/runtimes/.launches")
@@ -238,7 +238,7 @@ struct HadronVersions {
         }
     }
 
-    private func withIdleRuntime(_ operation: () throws -> Void) throws {
+    func withIdleRuntime(_ operation: () throws -> Void) throws {
         let fd = open(root.appendingPathComponent("launch.lock").path, O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 0o600)
         guard fd >= 0 else { throw ManagerError("Could not open the managed Hadron launch lock.") }
         defer { close(fd) }
@@ -250,35 +250,4 @@ struct HadronVersions {
         try operation()
     }
 
-    func activate(_ target: String, rollback: Bool = false, requireSteamQuit: () throws -> Void) throws {
-        guard Self.validID(target) else { throw ManagerError("Invalid Hadron build ID.") }
-        try requireSteamQuit()
-        try config.locked {
-            let registration = try config.validateOwnedFiles()
-            guard config.host == .notProton, registration.tool, registration.plugin else {
-                throw ManagerError("Register Hadron on the Status page with NotProton as the Steam settings provider first.")
-            }
-            _ = try directories(create: true)
-            try withIdleRuntime {
-                let old = try selection()
-                if rollback, old.previous != target { throw ManagerError("The previous Hadron build changed. Refresh Runtimes before rolling back.") }
-                _ = try verified(builds.appendingPathComponent(target), id: target)
-                if old.current == target { return }
-                let previous: String
-                if let selected = old.current { previous = selected }
-                else {
-                    guard try String(contentsOf: pointer, encoding: .utf8) == config.runtime.path + "\n" else {
-                        throw ManagerError("The app supplying the current Hadron runtime moved. Refresh its registration before switching builds.")
-                    }
-                    let installed = try info(config.hadronApp)
-                    previous = try stageApp(config.hadronApp, version: installed.version).id
-                }
-                try requireSteamQuit()
-                try idle()
-                let location = builds.appendingPathComponent(target).path
-                let data = "\(location)\n\(previous == target ? "" : previous)\n"
-                try Data(data.utf8).write(to: pointer, options: .atomic)
-            }
-        }
-    }
 }

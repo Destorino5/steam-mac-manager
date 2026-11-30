@@ -83,11 +83,6 @@ func checkHadronVersions(in root: URL) throws {
     try check(rejects { try versions.activate("../bogus") {} }, "reject invalid selection")
     try versions.activate(b) {}
     try check(try versions.selection().current == b && versions.selection().previous == a, "capture the legacy app before activation")
-    try checkSteamChoices(config: config, first: a, second: b) {
-        let newer = base.appendingPathComponent("D/Hadron.app")
-        try app(newer, version: "0.4.10", id: "0.4.10-000000dd")
-        return try versions.stageApp(newer, version: "0.4.10").id
-    }
     try config.install {}
     try check(try versions.selection().current == b && versions.selection().previous == a, "refresh preserves selection and rollback")
     let managed = game.appendingPathComponent("smm-hadron")
@@ -138,5 +133,10 @@ func checkHadronVersions(in root: URL) throws {
     try write("complete", temp); let hash = try Release.digest(temp)
     try Release.publishDownload(temp, to: cached, digest: hash)
     try check(try Release.digest(cached) == hash, "new verified download recovers a corrupted cache")
+    try checkSteamChoices(config: config, first: a, second: b) {
+        let newer = base.appendingPathComponent("D/Hadron.app")
+        try app(newer, version: "0.4.10", id: "0.4.10-000000dd")
+        return try versions.stageApp(newer, version: "0.4.10").id
+    }
     print("PASS Hadron stage during play, legacy capture, real Steam entry dispatch, offline rollback, corrupt inputs and preserved Steam data")
 }

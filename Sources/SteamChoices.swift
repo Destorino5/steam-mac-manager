@@ -14,6 +14,7 @@ enum SteamEngine: String, Codable {
 struct CrossOverRelease {
     let source: String
     let build: String
+    let display: String
     let engine: SteamEngine
     let preview: Bool
     let version: String
@@ -48,24 +49,10 @@ struct CrossOverRelease {
             version = g[0]
             preview = false
         } else { return nil }
+        display = fields[3]
         source = fields[0]
         build = fields[1]
         engine = flavor
-    }
-
-    func runner(in support: URL) -> URL? {
-        let stock = support.appendingPathComponent("Steam/compatibilitytools.d/" + source)
-        let run = stock.appendingPathComponent("run")
-        guard (try? DefaultState.type(stock)) == .typeDirectory, (try? DefaultState.type(run)) == .typeRegular,
-              files.isExecutableFile(atPath: run.path),
-              (try? String(contentsOf: stock.appendingPathComponent("build"), encoding: .utf8)) == build + "\n",
-              (try? String(contentsOf: stock.appendingPathComponent("flavor"), encoding: .utf8)) == engine.rawValue + "\n" else { return nil }
-        let cx = support.appendingPathComponent("notproton/runners/crossover-" + build + "/CrossOver")
-        let loader = engine == .fex ? "lib/wine/aarch64-unix/wine.app/Contents/MacOS/wine" : "lib/wine/x86_64-unix/wine"
-        let servers = engine == .fex ? ["bin/wineserver-arm64"] : ["bin/wineserver", "bin/wineserver-x86"]
-        guard files.isExecutableFile(atPath: cx.appendingPathComponent(loader).path),
-              servers.contains(where: { files.isExecutableFile(atPath: cx.appendingPathComponent($0).path) }) else { return nil }
-        return run
     }
 
     static func available(in support: URL) throws -> [Self] {
@@ -74,7 +61,7 @@ struct CrossOverRelease {
         guard type == .typeRegular else { throw ManagerError("NotProton’s deployed tool list is unreadable.") }
         let rows = try String(contentsOf: list, encoding: .utf8).split(whereSeparator: \.isNewline)
         var ids = Set<String>()
-        return rows.compactMap(Self.init(row:)).filter { ids.insert($0.source).inserted && $0.runner(in: support) != nil }.sorted {
+        return rows.compactMap(Self.init(row:)).filter { ids.insert($0.source).inserted && $0.runnable(in: support) }.sorted {
             let release = $0.version.compare($1.version, options: .numeric)
             if release != .orderedSame { return release == .orderedDescending }
             let a = $0.build.components(separatedBy: "-")[0], b = $1.build.components(separatedBy: "-")[0]

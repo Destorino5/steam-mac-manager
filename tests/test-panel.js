@@ -6,7 +6,7 @@ const path = require('node:path');
 const [upstream, emitter, fixtureHome] = process.argv.slice(2);
 const { panel, details, walk, FORMS } = require(path.resolve(upstream, 'dylib/tests/panel-behavior/harness.js'));
 const [ready, feats] = execFileSync(emitter, ['read-plugin', fixtureHome], { encoding: 'utf8' }).trim().split('\n');
-const tool = 'smm-proton-hadron';
+const tool = 'smm-proton-hadron-latest';
 const guarded = 'smm-proton-27.0.0.41303-fex';
 const fex = ['notproton-fex', guarded, 'smm-proton-cx-fex-preview-latest', 'smm-proton-cx-fex-preview-27.0.0.41303-fex',
     'smm-proton-cx-fex-stable-latest'];
@@ -18,7 +18,7 @@ const scale = 'Hadron MetalFX upscaling';
 const expected = [hud, scale, 'Hadron vertical sync', 'Hadron precise scrolling'].sort();
 for (const form of Object.keys(FORMS)) {
     const { render, written } = panel(emitter, form, undefined, {
-        ready, feats, tools: [...rosetta, ...fex], fexTools: fex,
+        ready, feats, fallback: tool, tools: [...rosetta, ...fex], fexTools: fex,
     });
     const rows = (selected, options = '-novid') =>
         walk(render({ details: details(options, { strCompatToolName: selected }) })).filter(node => node.props?.label);
@@ -40,7 +40,21 @@ for (const form of Object.keys(FORMS)) {
     assert(!labels(hadron).includes('MSync'));
     hadron.find(n => n.props.label === hud).props.onChange(true);
     const enabled = written.at(-1).opts;
-    assert.equal(enabled, 'env SMM_HADRON_HUD=1 %command% -novid');
+    assert.equal(enabled, 'SMM_HADRON_HUD=1 -novid');
+    for (const [initial, after] of [
+        [enabled, '-novid'], ['env SMM_HADRON_HUD=1 %command%', ''],
+        ['env %command%', ''], ['SMM_HADRON_HUD=1 --title "keep two words"', '--title "keep two words"'],
+        ['--note "SMM_HADRON_HUD=1" -novid', '--note "SMM_HADRON_HUD=1" -novid']
+    ]) {
+        rows(tool, initial).find(n => n.props.label === hud).props.onChange(false);
+        assert.equal(written.at(-1).opts, after);
+    }
+    for (const selected of hadronIDs) {
+        rows(selected, '').find(n => n.props.label === hud).props.onChange(true);
+        assert.equal(written.at(-1).opts, 'SMM_HADRON_HUD=1');
+        rows(selected, written.at(-1).opts).find(n => n.props.label === hud).props.onChange(false);
+        assert.equal(written.at(-1).opts, '');
+    }
     assert.equal(rows(tool, enabled).find(n => n.props.label === hud).props.checked, true);
     assert(!labels(rows('notproton-fex', enabled)).includes(hud));
     rows(tool, enabled).find(n => n.props.label === scale).props.onChange({ data: '2.0' });

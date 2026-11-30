@@ -103,21 +103,14 @@ import Foundation
         try interruptedStaging("--interrupt-primary", root: root, image: older, older: first, newer: second)
         try interruptedStaging("--interrupt-private-copy", root: root, image: older, older: first, newer: second)
 
-        let original = versions.builds.appendingPathComponent(first + "/Hadron.app")
-        let registered = Integration(support: root, resources: resources, steamApp: steam, notProtonApp: np, hadronApp: original)
-        let hook = original.appendingPathComponent("Contents/SharedSupport/runtime/steam/notproton.dylib")
-        let installed = steam.appendingPathComponent("Contents/MacOS/notproton.dylib")
-        let provider = np.appendingPathComponent("Contents/Resources/NotProtonApp_NotProtonApp.bundle/Contents/Resources/payload/notproton.dylib")
-        for target in [installed, provider] {
-            try files.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try files.copyItem(at: hook, to: target)
+        // Install the real SMM provider on an isolated launcher using only the staged
+        // Hadron DMGs. No NotProton app, stock entries or CrossOver deployment exists.
+        try testSteamLauncher(config)
+        let choices = SteamChoiceRegistration(config: config, binary: disk.appendingPathComponent(".build/fex-runner"))
+        guard config.host == .absent, !files.fileExists(atPath: np.path),
+              try choices.sync(installProvider: true, requireSteamQuit: {}) == 3, config.host == .manager else {
+            throw ManagerError("Clean SMM setup failed.")
         }
-        try PropertyListSerialization.data(fromPropertyList: ["LSEnvironment": ["DYLD_INSERT_LIBRARIES": installed.path]],
-                                           format: .xml, options: 0).write(to: steam.appendingPathComponent("Contents/Info.plist"))
-        let managed = HadronVersions(config: registered)
-        try registered.install {}
-        let choices = SteamChoiceRegistration(config: registered, binary: disk.appendingPathComponent(".build/fex-runner"))
-        guard try choices.sync(requireSteamQuit: {}) == 3 else { throw ManagerError("Missing official Hadron Steam choices.") }
         let menu = try choices.desired()
         guard Set(menu.map(\.title)) == ["SMM Hadron 0.4.0", "SMM Hadron 0.4.1", "SMM Hadron Latest"] else {
             throw ManagerError("Incorrect names for official Hadron Steam entries.")
@@ -131,12 +124,12 @@ import Foundation
                            environment: ["STEAM_COMPAT_DATA_PATH": root.appendingPathComponent("Steam/steamapps/compatdata/2420510").path])
         }
         print("PASS published signed 0.4.0 and 0.4.1 as independent Steam pins and Latest, resolved each and invoked all three compatibility tools")
-        try managed.activate(second) {}
-        guard try managed.selection().current == second, try managed.selection().previous == first else { throw ManagerError("Real activation selected the wrong build.") }
         try files.removeItem(at: root.appendingPathComponent("Downloads"))
-        try managed.activate(first, rollback: true) {}
-        guard try managed.selection().current == first, try managed.selection().previous == second else { throw ManagerError("Real rollback selected the wrong build.") }
-        print("PASS real signed Hadron builds activated and rolled back using staged Valve files after removing the downloaded packages")
+        for pin in [second, first] { try versions.verifyForSteam(pin) }
+        guard try choices.sync(remove: true, requireSteamQuit: {}) == 0, config.host == .absent else {
+            throw ManagerError("Clean launcher was not restored.")
+        }
+        print("PASS standalone setup and restore with no NotProton app, stock tool or CrossOver; both Hadron builds verified offline")
 
     }
 }

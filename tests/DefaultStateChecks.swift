@@ -9,7 +9,7 @@ func checkDefaultRecovery(in root: URL) throws {
         try files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(value.utf8).write(to: url)
     }
-    let build = "27.0.0.41303-fex", display = "CrossOver Test ARM64 - FEX"
+    let build = "27.0.0.41303-fex", display = "CrossOver 2026 11 11-ARM64 - FEX"
     let record = game.root.appendingPathComponent("notproton-build")
     let log = game.root.appendingPathComponent("notproton-run.log")
     let held = game.root.appendingPathComponent("smm-hadron/pfx/save")
@@ -121,12 +121,21 @@ func checkDefaultRecovery(in root: URL) throws {
     let stockBytes = try Data(contentsOf: stockRun)
     let receiptTable = checkFEX.support.appendingPathComponent("notproton/tools")
     let tableBytes = try Data(contentsOf: receiptTable)
-    guard let entry = FEXTool.deployed(in: checkFEX.support).first else { throw ManagerError("FEX tool fixture") }
     let binary = URL(fileURLWithPath: files.currentDirectoryPath).appendingPathComponent(".build/fex-runner")
-    try entry.register(in: tools, support: checkFEX.support, binary: binary)
-    try entry.register(in: tools, support: checkFEX.support, binary: binary)
-    let entryDir = tools.appendingPathComponent(entry.id)
-    try check(FEXTool.installed(in: tools) == [entry] && (try FEXTool.read(at: entryDir, verify: true)).tool == entry, "independent FEX registration is idempotent")
+    let cx = checkFEX.support.appendingPathComponent("notproton/runners/crossover-" + build + "/CrossOver")
+    for name in ["lib/wine/aarch64-unix/wine.app/Contents/MacOS/wine", "bin/wineserver-arm64"] {
+        let program = cx.appendingPathComponent(name)
+        try put("fixture", at: program)
+        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path)
+    }
+    let resources = root.appendingPathComponent("recovery-resources")
+    try files.copyItem(at: URL(fileURLWithPath: files.currentDirectoryPath).appendingPathComponent("Resources/adapter"), to: resources)
+    let config = Integration(support: checkFEX.support, resources: resources, steamApp: root.appendingPathComponent("Recovery Steam.app"),
+                             notProtonApp: root.appendingPathComponent("Missing NotProton.app"), hadronApp: root.appendingPathComponent("Missing Hadron.app"))
+    try testSteamLauncher(config, runner: String(decoding: stockBytes, as: UTF8.self))
+    let integration = SteamChoiceRegistration(config: config, binary: binary)
+    _ = try integration.sync(installProvider: true) {}
+    let entryDir = integration.tools.appendingPathComponent("smm-proton-cx-fex-preview-" + build)
     let reset = root.appendingPathComponent("shutdown.reg")
     try broken.write(to: reset)
     func launch(_ verb: String, model: Bool = true, environment: [String:String] = [:]) throws -> (Int32, String) {
@@ -159,9 +168,9 @@ func checkDefaultRecovery(in root: URL) throws {
     flock(fd, LOCK_UN)
     let extra = entryDir.appendingPathComponent("user-file")
     try put("saved", at: extra)
-    try check(rejects { try entry.remove(in: tools) } && rejects { try entry.register(in: tools, support: checkFEX.support, binary: binary) }, "foreign changes survive registration/removal")
+    try check(rejects { _ = try integration.sync(remove: true) {} } && rejects { _ = try integration.sync {} }, "foreign changes survive registration/removal")
     try files.removeItem(at: extra)
-    try entry.remove(in: tools)
+    _ = try integration.sync(remove: true) {}
     try check(try Data(contentsOf: stockRun) == stockBytes && Data(contentsOf: receiptTable) == tableBytes && !files.fileExists(atPath: entryDir.path), "removal preserves the stock runner, stock tool list and prefixes")
     let archive = try game.startFresh()
     try check(try game.archive(at: archive).phase == .archived && !files.fileExists(atPath: record.path) && !files.fileExists(atPath: local.path) && !files.fileExists(atPath: log.path), "fresh Default includes game prefix and NotProton metadata")

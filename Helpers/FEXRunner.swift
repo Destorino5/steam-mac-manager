@@ -7,29 +7,28 @@ import Foundation
         do {
             let folder = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.deletingLastPathComponent()
             let tools = folder.deletingLastPathComponent()
-            guard tools.lastPathComponent == "compatibilitytools.d", tools.deletingLastPathComponent().lastPathComponent == "Steam" else {
+            guard tools.lastPathComponent == "compatibilitytools.d",
+                  tools.deletingLastPathComponent().lastPathComponent == "Steam Mac Manager" else {
                 throw ManagerError("Launch this registered compatibility tool from Steam.")
             }
             let support = tools.deletingLastPathComponent().deletingLastPathComponent()
-            let verb = CommandLine.arguments.dropFirst().first ?? ""
-            if SteamChoice.ownsName(folder.lastPathComponent) {
-                let choice = try SteamChoiceRegistration.Receipt.read(folder, verify: false).choice
-                if choice.engine == .hadron {
-                    if verb != "getcompatpath" {
-                        let selected = try HadronVersions.launchDirectory(in: support, pin: choice.pin)
-                        guard setenv("SMM_SELECTED_HADRON", selected.path, 1) == 0 else { throw POSIXError(.ENOMEM) }
-                    }
-                    try execute(folder.appendingPathComponent("hadron-adapter"))
+            let args = Array(CommandLine.arguments.dropFirst())
+            let verb = args.first ?? ""
+            let choice = try SteamChoiceRegistration.Receipt.read(folder, verify: false).choice
+            if choice.engine == .hadron {
+                if verb != "getcompatpath" {
+                    let selected = try HadronVersions.launchDirectory(in: support, pin: choice.pin)
+                    guard setenv("SMM_SELECTED_HADRON", selected.path, 1) == 0 else { throw POSIXError(.ENOMEM) }
                 }
-                let selected = try choice.crossOverTarget(in: support)
-                guard let run = selected.runner(in: support) else { throw ManagerError("The selected CrossOver runner moved.") }
-                if selected.engine == .fex { try checkFEX(support: support, build: selected.build, verb: verb) }
-                try execute(run)
+                try execute(folder.appendingPathComponent("hadron-adapter"), args)
             }
-            let legacy = try FEXTool.read(at: folder, verify: false).tool
-            let runner = try legacy.stockRunner(in: tools, support: support)
-            try checkFEX(support: support, build: legacy.build, verb: verb)
-            try execute(runner)
+            let selected = try choice.crossOverTarget(in: support)
+            let run = try selected.privateRunner(in: support)
+            if selected.engine == .fex { try checkFEX(support: support, build: selected.build, verb: verb) }
+            let hadronSettings: Set<String> = ["SMM_HADRON_HUD=1", "SMM_HADRON_SCROLL=1", "SMM_HADRON_VSYNC=game",
+                "SMM_HADRON_VSYNC=on", "SMM_HADRON_VSYNC=off", "SMM_HADRON_SCALE=off", "SMM_HADRON_SCALE=1.5",
+                "SMM_HADRON_SCALE=1.72", "SMM_HADRON_SCALE=2.0", "SMM_HADRON_SCALE=3.0"]
+            try execute(run, Array(args.prefix(2)) + args.dropFirst(2).filter { !hadronSettings.contains($0) })
         } catch {
             FileHandle.standardError.write(Data(("Steam Mac Manager: " + error.localizedDescription + "\n").utf8))
             exit(1)
@@ -51,10 +50,11 @@ import Foundation
         }
     }
 
-    private static func execute(_ file: URL) throws -> Never {
-        guard let path = strdup(file.path) else { throw POSIXError(.ENOMEM) }
-        CommandLine.unsafeArgv[0] = path
-        execv(path, CommandLine.unsafeArgv)
+    private static func execute(_ file: URL, _ args: [String]) throws -> Never {
+        let argv = ([file.path] + args).map { strdup($0) } + [nil]
+        defer { for word in argv { free(word) } }
+        guard argv.dropLast().allSatisfy({ $0 != nil }) else { throw POSIXError(.ENOMEM) }
+        _ = argv.withUnsafeBufferPointer { execv(file.path, $0.baseAddress!) }
         throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
     }
 }
