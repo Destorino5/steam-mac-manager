@@ -31,6 +31,7 @@ func checkHadronVersions(in root: URL) throws {
                         "CFBundleVersion": "1", "CFBundleShortVersionString": version]
         try put(PropertyListSerialization.data(fromPropertyList: metadata, format: .xml, options: 0),
                 url.appendingPathComponent("Contents/Info.plist"))
+        try write("release resource", url.appendingPathComponent("Contents/Resources/sealed.txt"))
         let binary = url.appendingPathComponent("Contents/MacOS/Hadron")
         try files.createDirectory(at: binary.deletingLastPathComponent(), withIntermediateDirectories: true)
         try files.copyItem(at: helper, to: binary)
@@ -104,13 +105,16 @@ func checkHadronVersions(in root: URL) throws {
     try check(process.terminationStatus == 23, "child status forwarded")
     try check(try String(contentsOf: managed.appendingPathComponent("actual-launch")) == "\(b)\nwaitforexitandrun\nhold\ntwo words\n", "build, verb and argument boundaries reached the selected code")
     let stagedC = versions.builds.appendingPathComponent(c)
-    try write("tampered", stagedC.appendingPathComponent("Hadron.app/Contents/SharedSupport/runtime/VERSION"))
+    try write("tampered", stagedC.appendingPathComponent("Hadron.app/Contents/Resources/sealed.txt"))
     try check(rejects { try versions.activate(c) {} }, "corrupt staged app blocked before pointer update")
     try check(try versions.selection().current == b, "failed activation kept working B")
     try check(rejects { _ = try versions.stageApp(third, version: "0.4.2") { throw ManagerError("Steam running") } }, "repair requires an idle machine")
     _ = try versions.stageApp(third, version: "0.4.2") {}
     try check(try versions.staged().contains(where: { $0.id == c }), "a damaged staged build can be repaired from verified media")
     try check(try files.contentsOfDirectory(atPath: versions.builds.path).contains(where: { $0.hasPrefix(".recovered-" + c) }), "repair kept the former copy")
+    try write("damaged Valve file", stagedC.appendingPathComponent("Support/valve/bridge/steamclient.dll"))
+    try check(rejects { try versions.activate(c) {} }, "a changed retained Valve bridge blocks an offline activation")
+    _ = try versions.stageApp(third, version: "0.4.2") {}
     try files.removeItem(at: config.hadronApp)
     try files.removeItem(at: bridge)
     try config.install { throw ManagerError("Selected builds must refresh without the upstream app or a network fetch") }

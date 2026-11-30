@@ -63,16 +63,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Stage two official Hadron DMGs using the shipping code
+      - name: Read the two official release manifests
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p .build
-          xcrun clang -Wall -Wextra -Werror -O2 Helpers/HadronEntry.c -o .build/hadron-entry
-          /usr/bin/codesign --force --sign - .build/hadron-entry
           for version in 0.4.0 0.4.1; do
             gh api "repos/Broyojo/hadron/releases/tags/v$version" > ".build/hadron-$version.json"
           done
+      - name: Stage and switch the official Hadron DMGs
+        run: |
+          xcrun clang -Wall -Wextra -Werror -O2 Helpers/HadronEntry.c -o .build/hadron-entry
+          /usr/bin/codesign --force --sign - .build/hadron-entry
           xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,Prefixes,DefaultState,HoloCureSaves,FEXCheck,FEXRegistry,FEXTool,HadronVersions}.swift tests/RealHadronImages.swift -o .build/official-images
           .build/official-images
   prerelease:
