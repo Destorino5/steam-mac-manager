@@ -3,6 +3,10 @@ import Foundation
 
 @main struct RealHadronImages {
     static func main() async throws {
+        if CommandLine.arguments.count > 1 {
+            try childStage(CommandLine.arguments)
+            return
+        }
         let root = files.temporaryDirectory.appendingPathComponent("smm-official-" + UUID().uuidString)
         try files.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: root) }
@@ -11,8 +15,7 @@ import Foundation
         try files.copyItem(at: disk.appendingPathComponent("Resources/adapter"), to: resources)
         try files.copyItem(at: disk.appendingPathComponent(".build/hadron-entry"), to: resources.appendingPathComponent("hadron-entry"))
         let steam = root.appendingPathComponent("Fixture Steam.app"), np = root.appendingPathComponent("Fixture NotProton.app")
-        let config = Integration(support: root, resources: resources, steamApp: steam, notProtonApp: np,
-                                 hadronApp: root.appendingPathComponent("Hadron.app"))
+        let config = testConfig(root)
         let versions = HadronVersions(config: config)
         var staged = [String: HadronBuild]()
         var packages = [String: URL]()
@@ -76,12 +79,28 @@ import Foundation
         } catch {
             guard failures == 3, error.localizedDescription.contains("verified download is cached") else { throw error }
         }
-        let wrongHash = try? borrowed.stage(older, digest: newDigest) { _ in throw ManagerError("Unexpected stage for a bad checksum") }
-        guard wrongHash == nil, try versions.staged().count == 2, try versions.selection().current == nil else {
+        var attachCalls = 0
+        let damaged = HadronDiskImage(attach: { _, _ in attachCalls += 1; throw ManagerError("invalid image format") })
+        do {
+            _ = try damaged.stage(older, digest: newDigest) { _ in throw ManagerError("Unexpected stage for a bad checksum") }
+            throw ManagerError("Expected a checksum error")
+        } catch {
+            guard attachCalls == 0, error.localizedDescription.contains("upstream SHA-256") else { throw error }
+        }
+        do {
+            _ = try damaged.stage(older, digest: oldDigest) { _ in throw ManagerError("Unexpected stage after a bad attach") }
+            throw ManagerError("Expected a non-busy attach error")
+        } catch {
+            guard attachCalls == 1, error.localizedDescription == "invalid image format" else { throw error }
+        }
+        guard try versions.staged().count == 2, try versions.selection().current == nil else {
             throw ManagerError("A failed stage changed staged builds or the active runtime.")
         }
         try HadronDiskImage.eject(heldMount)
         print("PASS persistent busy preserved both builds and the original runtime selection")
+
+        try interruptedStaging("--interrupt-primary", root: root, image: older, older: first, newer: second)
+        try interruptedStaging("--interrupt-private-copy", root: root, image: older, older: first, newer: second)
 
         let original = versions.builds.appendingPathComponent(first + "/Hadron.app")
         let registered = Integration(support: root, resources: resources, steamApp: steam, notProtonApp: np, hadronApp: original)

@@ -43,7 +43,7 @@ struct HadronDiskImage {
         mountedRoot(url) && (try? url.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) == true
     }
 
-    static func mountedVolume(for image: URL) -> URL? {
+    static func mountedVolume(for image: URL, at expected: URL? = nil) -> URL? {
         // Keep diagnostics off stdout. Some macOS versions also print a deprecation notice.
         let process = Process(), output = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
@@ -56,17 +56,18 @@ struct HadronDiskImage {
         guard process.terminationStatus == 0,
               let inventory = (try? PropertyListSerialization.propertyList(from: bytes, format: nil)) as? [String: Any],
               let images = inventory["images"] as? [[String: Any]] else { return nil }
-        var expected = stat()
-        guard stat(image.path, &expected) == 0 else { return nil }
+        var imageInfo = stat()
+        guard stat(image.path, &imageInfo) == 0 else { return nil }
         for entry in images {
             guard let path = entry["image-path"] as? String, path.hasPrefix("/"),
                   (entry["shadow-path"] as? String ?? "").isEmpty,
                   let entities = entry["system-entities"] as? [[String: Any]] else { continue }
             var backing = stat()
-            guard stat(path, &backing) == 0, expected.st_dev == backing.st_dev, expected.st_ino == backing.st_ino else { continue }
+            guard stat(path, &backing) == 0, imageInfo.st_dev == backing.st_dev, imageInfo.st_ino == backing.st_ino else { continue }
             for entity in entities {
                 guard let point = entity["mount-point"] as? String, point.hasPrefix("/") else { continue }
                 let mount = URL(fileURLWithPath: point, isDirectory: true)
+                if let expected, mount.resolvingSymlinksInPath().path != expected.resolvingSymlinksInPath().path { continue }
                 if readOnly(mount) { return mount }
             }
         }
@@ -105,50 +106,99 @@ struct HadronDiskImage {
         return try result.get()
     }
 
+    // A process that quits inside the attach command cannot run defer. Derive this
+    // directory from the verified release so the next process can find its own mount.
+    private static func privateDirectory(_ work: URL) throws {
+        if try DefaultState.type(work) == nil {
+            do { try files.createDirectory(at: work, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700]) }
+            catch { guard try DefaultState.type(work) == .typeDirectory else { throw error } }
+        }
+        var info = stat()
+        guard lstat(work.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
+              info.st_uid == getuid(), info.st_mode & 0o077 == 0 else {
+            throw ManagerError("The private Hadron staging directory is occupied.")
+        }
+    }
+
     func stage(_ image: URL, digest: String, using stage: (URL) throws -> HadronBuild) throws -> HadronBuild {
         guard try DefaultState.type(image) == .typeRegular, try Release.digest(image) == digest else {
             throw ManagerError("The Hadron disk image failed its upstream SHA-256 check.")
         }
-        if let external = Self.mountedVolume(for: image) { return try stage(external) }
+        let work = image.deletingLastPathComponent().appendingPathComponent(".smm-mount-" + String(digest.dropFirst(7)), isDirectory: true)
+        try Self.privateDirectory(work)
+        let fd = open(work.appendingPathComponent("stage.lock").path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0o600)
+        guard fd >= 0 else { throw ManagerError("Could not open the Hadron staging lock.") }
+        defer { close(fd) }
+        var lock = stat()
+        guard fstat(fd, &lock) == 0, lock.st_mode & S_IFMT == S_IFREG else { throw ManagerError("The Hadron staging lock is occupied.") }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw ManagerError("Another manager is already staging this Hadron release. Try again when it finishes.") }
 
-        let work = files.temporaryDirectory.appendingPathComponent("smm-hadron-" + UUID().uuidString, isDirectory: true)
-        try files.createDirectory(at: work, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         let mount = work.appendingPathComponent("volume", isDirectory: true)
-        defer { _ = rmdir(mount.path); _ = rmdir(work.path) }
-        try files.createDirectory(at: mount, withIntermediateDirectories: false)
+        if try DefaultState.type(mount) == nil { try files.createDirectory(at: mount, withIntermediateDirectories: false) }
+        guard try DefaultState.type(mount) == .typeDirectory else { throw ManagerError("The Hadron mount point is occupied.") }
+        let copy = work.appendingPathComponent("retry.dmg")
+        let partial = work.appendingPathComponent("copying.dmg")
+        if let type = try DefaultState.type(partial) {
+            guard type == .typeRegular else { throw ManagerError("The Hadron temporary copy path is occupied.") }
+            try files.removeItem(at: partial)
+        }
+        defer { _ = unlink(partial.path) }
 
-        var attachError: Error?
-        do { try attach(image, mount) } catch { attachError = error }
-        // Disk Arbitration can complete the mount even when its caller reports a conflict.
-        if Self.readOnly(mount) { return try useOwned(mount, stage) }
-        if let external = Self.mountedVolume(for: image) { return try stage(external) }
-        if let error = attachError, !Self.isBusy(error) { throw error }
-
-        // A fresh inode avoids a lock on the cached file. Let macOS pick the second
-        // mount point so an occupied volume name or requested mount path can also recover.
-        let copy = work.appendingPathComponent(image.lastPathComponent)
-        try files.copyItem(at: image, to: copy)
+        // Clean up a verified fallback once it is no longer attached. The directory
+        // and lock inode stay in place for concurrent callers and future retries.
         var keepCopy = false
         defer { if !keepCopy { _ = unlink(copy.path) } }
-        guard try DefaultState.type(copy) == .typeRegular, try Release.digest(copy) == digest else {
-            throw ManagerError("The temporary copy of the Hadron image failed its SHA-256 check.")
-        }
-        var lastError = attachError
-        for delay in [0.3, 1.0] {
-            Thread.sleep(forTimeInterval: delay)
-            if let external = Self.mountedVolume(for: image) { return try stage(external) }
-            do { try attach(copy, nil); lastError = nil }
-            catch { lastError = error }
-            // Only this operation knows the private copy's path. Never eject a
-            // volume discovered by its label or one backed by the original download.
+        if let type = try DefaultState.type(copy) {
+            keepCopy = true
+            guard type == .typeRegular, try Release.digest(copy) == digest else {
+                throw ManagerError("The saved Hadron retry image failed verification. Its location is \(copy.path).")
+            }
+            keepCopy = false
             if let own = Self.mountedVolume(for: copy) {
                 defer { keepCopy = Self.mountedRoot(own) }
                 return try useOwned(own, stage)
             }
+        }
+
+        func reuseOriginal() throws -> HadronBuild? {
+            if Self.mountedRoot(mount), let own = Self.mountedVolume(for: image, at: mount) {
+                return try useOwned(own, stage)
+            }
+            if let external = Self.mountedVolume(for: image) { return try stage(external) }
+            return nil
+        }
+        if let result = try reuseOriginal() { return result }
+
+        var lastError: Error?
+        if !Self.mountedRoot(mount) {
+            do { try attach(image, mount) } catch { lastError = error }
+            if let result = try reuseOriginal() { return result }
+            if let error = lastError, !Self.isBusy(error) { throw error }
+        }
+
+        // Use a fresh inode and a system-selected mount point, preserving the cache.
+        // Publish a complete private copy atomically so a quit during copying is recoverable.
+        if try DefaultState.type(copy) == nil {
+            try files.copyItem(at: image, to: partial)
+            guard try Release.digest(partial) == digest else { throw ManagerError("The temporary copy of the Hadron image failed its SHA-256 check.") }
+            try DefaultState.move(partial, to: copy)
+        }
+        for delay in [0.3, 1.0] {
+            Thread.sleep(forTimeInterval: delay)
+            if let result = try reuseOriginal() { return result }
+            do { try attach(copy, nil); lastError = nil } catch { lastError = error }
+            // Disk Arbitration and the inventory need not become visible together.
+            for wait in [0.0, 0.2, 0.6] {
+                if wait > 0 { Thread.sleep(forTimeInterval: wait) }
+                if let own = Self.mountedVolume(for: copy) {
+                    defer { keepCopy = Self.mountedRoot(own) }
+                    return try useOwned(own, stage)
+                }
+            }
             if let error = lastError, !Self.isBusy(error) { throw error }
             if lastError == nil {
                 keepCopy = true
-                throw ManagerError("macOS attached a private copy of \(image.lastPathComponent) but its read-only volume could not be identified. The verified download is available for another attempt.")
+                throw ManagerError("macOS attached the private Hadron image but its read-only volume is still unavailable. Try Stage Release again to resume.")
             }
         }
         throw ManagerError("macOS still reports that \(image.lastPathComponent) is busy after retrying a private copy. The verified download is cached. Close any Finder preview or installer using this image, then choose Stage Release again.\n\(lastError?.localizedDescription ?? "")")

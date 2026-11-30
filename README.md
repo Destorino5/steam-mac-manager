@@ -12,9 +12,9 @@ The Apple Silicon prototype targets NotProton 1.2.9 and Hadron 0.4.1. Hadron req
 
 ### Updating managed Hadron
 
-**Runtimes → Hadron → Stage Release…** downloads an official Hadron disk image and prepares a versioned copy with its Steam client files. Staging can run during play. After quitting Steam, choose **Activate Staged Build…**. The **Steam uses** line gives the selected runtime. The first change keeps a copy of the runtime from the installed Hadron app. Switching between distinct builds enables **Roll Back to…**, which works offline. Either action applies to every game using the managed Hadron entry. The manager can be closed during play.
+**Runtimes → Hadron → Stage Release…** downloads an official Hadron disk image and prepares a versioned copy with its Steam client files. Staging can run during play. If you quit the manager during a mount, reopen it and choose the same **Stage Release…** version. It checks the cached download, resumes from the matching read-only volume when available, and retries a busy attachment with a verified private copy. Previously staged releases remain available while the manager prepares another version. After quitting Steam, choose **Activate Staged Build…**. The **Steam uses** line gives the selected runtime. The first change keeps a copy of the runtime from the installed Hadron app. Switching between distinct builds enables **Roll Back to…**, which works offline. Either action applies to every game using the managed Hadron entry. The manager can be closed during play.
 
-**Prefixes → Game State → Copy Switch Report** includes the most recent managed Hadron build launched for that game. The runtime copies use separate support folders under Steam Mac Manager/Hadron/Builds and share Hadron’s user games.conf. Settings selected in Steam still belong to the existing managed entry. [Mac upgrade and rollback checklist](releases/v0.1.0-alpha.6.md)
+**Prefixes → Game State → Copy Switch Report** includes the most recent managed Hadron build launched for that game. The runtime copies use separate support folders under Steam Mac Manager/Hadron/Builds and share Hadron’s user games.conf. Settings selected in Steam still belong to the existing managed entry. [Mac upgrade and rollback checklist](releases/v0.1.0-alpha.7.md)
 
 ### Prefixes and removal
 
@@ -36,4 +36,4 @@ For a recurring failure, quit Steam and open **Status → CrossOver options supp
 
 ## Releases and research
 
-Each version has its own [Mac acceptance checklist](releases/v0.1.0-alpha.6.md). Builds require a checklist matching `VERSION`. The CI job tests the launcher, NotProton's released settings parser, registration and prefix handling before producing an arm64 app. Long-form research and live test reports are retained on the [feature research branch](https://github.com/Destorino5/steam-mac-manager/tree/feature/research-notproton-hadron/research). Use the release tag to reproduce a testing build.
+Each version has its own [Mac acceptance checklist](releases/v0.1.0-alpha.7.md). Builds require a checklist matching `VERSION`. The CI job tests the launcher, NotProton's released settings parser, registration and prefix handling before producing an arm64 app. Long-form research and live test reports are retained on the [feature research branch](https://github.com/Destorino5/steam-mac-manager/tree/feature/research-notproton-hadron/research). Use the release tag to reproduce a testing build.
