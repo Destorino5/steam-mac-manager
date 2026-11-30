@@ -133,12 +133,13 @@ struct SteamChoiceRegistration {
             // Keep previously registered IDs until explicit removal, even if the
             // upstream is briefly unavailable or the pinned package was removed.
             let stale = remove ? try existing() : []
+            let retirePanel = try remove && DefaultState.type(config.tool) == nil && config.panelData() != nil
             if choices.contains(where: { $0.engine == .hadron }) { try config.installPanel() }
             try requireSteamQuit()
             try publish(choices, retire: stale)
             if remove {
+                if retirePanel { try files.removeItem(at: config.plugin) }
                 if state != nil { try files.removeItem(at: marker) }
-                if try DefaultState.type(config.tool) == nil, try config.panelData() != nil { try files.removeItem(at: config.plugin) }
             } else if state == nil { try Data("1\n".utf8).write(to: marker, options: .withoutOverwriting) }
             return choices.count
         }

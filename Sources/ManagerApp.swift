@@ -348,7 +348,7 @@ struct ManagerWindow: View {
         .confirmationDialog("Remove this managed CrossOver entry?", isPresented: Binding(get: { removingFEX != nil }, set: { if !$0 { removingFEX = nil } }), presenting: removingFEX) { build in
             Button("Remove FEX Entry", role: .destructive) { manager.changeFEX(build, remove: true) }
         } message: { _ in Text("First select another tool for games using this entry, then quit Steam.") }
-        .confirmationDialog("Remove the managed Hadron tool and its settings panel?", isPresented: $removing) {
+        .confirmationDialog("Remove the earlier shared Hadron entry?", isPresented: $removing) {
             Button("Remove Registration", role: .destructive) { manager.changeRegistration(remove: true) }
         } message: { Text("Switch games using Hadron (Steam Mac Manager) to another tool before quitting Steam.") }
     }

@@ -26,7 +26,7 @@ After changing a CrossOver runner in NotProton, sync again to publish new pins a
 
 The managed Hadron tool creates a separate Windows prefix at `steamapps/compatdata/<appID>/smm-hadron/pfx` in the game's Steam library. NotProton and existing stock tools keep their original location. Existing Hadron progress may therefore appear only under the default prefix. Use a disposable save for the first switch and the Steam Cloud test. Progress for games that save inside their Windows profile can differ between the two prefixes.
 
-**Prefixes** can reveal either directory or make a backup with the game and Steam closed. Each backup is a new folder. To remove integration, switch any affected games to another tool in Steam, quit Steam, then choose **Remove Registration**. This removes the managed Hadron registration and plugin. To return the panel itself to stock Hadron, run Hadron's own **Repair** after removal.
+**Prefixes** can reveal either directory or make a backup with the game and Steam closed. Each backup is a new folder. To remove the per-game entries, switch affected games to another tool, quit Steam and choose **Status → Remove Choices…**. To remove the earlier shared Hadron entry as well, choose **Earlier managed Steam entries → Remove Registration**. The shared settings descriptor is removed when both registrations have gone. To return the panel itself to stock Hadron, run Hadron's own **Repair** after removal.
 
 ### HoloCure save sharing
 
