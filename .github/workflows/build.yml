@@ -23,12 +23,14 @@ jobs:
           path: .build/upstream-notproton
           sparse-checkout: |
             dylib/feats
+            dylib/util
             dylib/tests
           persist-credentials: false
       - name: Verify the runner and the released plugin grammar
         run: |
           sh tests/test-runner.sh
           sh tests/test-descriptor.sh .build/upstream-notproton
+          sh tests/test-panel.sh .build/upstream-notproton
       - name: Exercise registration, recovery, package selection and prefixes
         run: |
           xcrun swiftc -swift-version 5 -parse-as-library Sources/Integration.swift Sources/Catalog.swift Sources/Prefixes.swift tests/CoreChecks.swift -o .build/core-checks
