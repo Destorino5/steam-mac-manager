@@ -107,6 +107,8 @@ func image(_ fill: UInt8) -> Data {
         try check(try String(contentsOf: backup.appendingPathComponent("save"), encoding: .utf8) == "save smm-hadron/pfx", "backup contents")
         try check(rejects { _ = try prefixes[0].backup(to: prefixes[0].url) }, "recursive backup refused")
 
+        try checkDefaultRecovery(in: root)
+
         for engine in Engine.allCases {
             let name = engine.package(version: "1.2.3")
             let asset = Release.Asset(name: name, browser_download_url: URL(string: "https://github.com/\(engine.repository)/releases/download/v1.2.3/\(name)")!, digest: "sha256:" + String(repeating: "0", count: 64))

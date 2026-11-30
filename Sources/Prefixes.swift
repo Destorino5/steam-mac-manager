@@ -4,6 +4,8 @@ struct GamePrefix: Identifiable {
     let appID: String
     let label: String
     let url: URL
+    let state: DefaultState
+    var archivePhase: DefaultState.Phase? = nil
     var id: String { url.path }
 
     static func libraries(in steam: URL) -> [URL] {
@@ -27,12 +29,19 @@ struct GamePrefix: Identifiable {
         return dirs.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }.flatMap { dir -> [GamePrefix] in
             let appID = dir.lastPathComponent
             guard !appID.isEmpty, appID.utf8.allSatisfy({ (48...57).contains($0) }) else { return [] }
-            return [("Default", "pfx"), ("Hadron (managed)", "smm-hadron/pfx")].compactMap { label, path in
+            let state = DefaultState(root: dir)
+            var entries = [("Default", "pfx"), ("Hadron (managed)", "smm-hadron/pfx")].compactMap { label, path -> GamePrefix? in
                 let url = dir.appendingPathComponent(path)
                 var directory: ObjCBool = false
-                guard files.fileExists(atPath: url.path, isDirectory: &directory), directory.boolValue else { return nil }
-                return GamePrefix(appID: appID, label: label, url: url)
+                let hasPrefix = files.fileExists(atPath: url.path, isDirectory: &directory) && directory.boolValue
+                let hasState = label == "Default" && DefaultState.names.dropFirst().contains { files.fileExists(atPath: dir.appendingPathComponent($0).path) }
+                guard hasPrefix || hasState else { return nil }
+                return GamePrefix(appID: appID, label: label, url: url, state: state)
             }
+            for (folder, archive) in (try? state.archives()) ?? [] {
+                entries.append(GamePrefix(appID: appID, label: "Archived Default", url: folder, state: state, archivePhase: archive.phase))
+            }
+            return entries
         }
     }
 

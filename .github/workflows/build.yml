@@ -18,6 +18,13 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
+          repository: Broyojo/hadron
+          ref: b2733f9a58915c2c9af6f11147b2000ed1147244
+          path: .build/upstream-hadron
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
           repository: NotProtonNot/NotProton
           ref: 04117c3f4e9fff86aeefe72949266a8b1fbe73cb
           path: .build/upstream-notproton
@@ -29,11 +36,12 @@ jobs:
       - name: Verify the runner and the released plugin grammar
         run: |
           sh tests/test-runner.sh
+          sh tests/test-hadron-switch.sh .build/upstream-hadron
           sh tests/test-descriptor.sh .build/upstream-notproton
           sh tests/test-panel.sh .build/upstream-notproton
       - name: Exercise registration, recovery, package selection and prefixes
         run: |
-          xcrun swiftc -swift-version 5 -parse-as-library Sources/Integration.swift Sources/Catalog.swift Sources/Prefixes.swift tests/CoreChecks.swift -o .build/core-checks
+          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,Prefixes,DefaultState,FEXCheck}.swift tests/{CoreChecks,DefaultStateChecks}.swift -o .build/core-checks
           .build/core-checks
       - name: Build and verify the Apple Silicon app
         run: sh scripts/package.sh

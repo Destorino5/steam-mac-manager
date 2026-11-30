@@ -135,6 +135,55 @@ final class Manager: ObservableObject {
             return nil
         }
     }
+
+    func copySwitchReport(_ prefix: GamePrefix) {
+        let check = FEXCheck(game: prefix.state, support: support)
+        activity("Checking the two prefixes…") {
+            let report = await Task.detached { check.report() }.value
+            NSPasteboard.general.clearContents()
+            guard NSPasteboard.general.setString(report, forType: .string) else { throw ManagerError("Could not copy the switch report.") }
+            return "Switch report copied. It includes module fingerprints, launch times and exit codes."
+        }
+    }
+
+    enum Recovery: String {
+        case archive = "Archive Default & Start Fresh", restore = "Restore Archive"
+        case finish = "Finish Interrupted Operation", module = "Restore Missing FEX DLL"
+        var detail: String {
+            switch self {
+            case .archive: return "The app moves this game's Default prefix and NotProton records, including its launch log, into a dated archive. CrossOver creates a fresh prefix on its next launch. Local-only saves stay in the archive. Wait for Steam Cloud to finish, then quit Steam."
+            case .restore: return "The app returns this archive's prefix, local saves and NotProton records to Default. If a new Default already exists, archive it first."
+            case .finish: return "The app completes the moves recorded for this game. Quit Steam before continuing."
+            case .module: return "The app can restore an absent libarm64ecfex.dll from a matching local CrossOver FEX template. It checks the installed build and keeps all existing modules and saves."
+            }
+        }
+    }
+
+    func recover(_ prefix: GamePrefix, using action: Recovery) {
+        do { try requireSteamQuit() } catch { message = error.localizedDescription; return }
+        let alert = NSAlert()
+        alert.messageText = "\(action.rawValue) for app \(prefix.appID)?"
+        alert.informativeText = action.detail
+        alert.addButton(withTitle: action.rawValue); alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let check = FEXCheck(game: prefix.state, support: support)
+        activity("Updating app \(prefix.appID)…") {
+            try self.requireSteamQuit()
+            return try await Task.detached {
+                switch action {
+                case .archive:
+                    let archive = try prefix.state.startFresh()
+                    return "Default is archived in \(archive.lastPathComponent). Reopen Steam and select the same CrossOver variant."
+                case .restore, .finish:
+                    try prefix.state.resumeOrRestore(prefix.url)
+                    return "Prefix operation complete."
+                case .module:
+                    try check.restoreMissingModule()
+                    return "The missing FEX module was restored. Launch the game twice with the same CrossOver FEX selection in Steam."
+                }
+            }.value
+        }
+    }
 }
 
 enum Pane: String, CaseIterable, Identifiable {
@@ -257,8 +306,22 @@ struct ManagerWindow: View {
                         Text(prefix.url.path).lineLimit(2).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                     }
                     Spacer()
-                    Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([prefix.url]) }
-                    Button("Back Up…") { manager.backup(prefix) }.disabled(manager.busy != nil)
+                    Button("Reveal") {
+                        NSWorkspace.shared.activateFileViewerSelecting([files.fileExists(atPath: prefix.url.path) ? prefix.url : prefix.state.root])
+                    }
+                    if let phase = prefix.archivePhase {
+                        let action: Manager.Recovery = phase == .archived ? .restore : .finish
+                        Button(action.rawValue + "…") { manager.recover(prefix, using: action) }.disabled(manager.busy != nil)
+                    } else {
+                        Button("Back Up…") { manager.backup(prefix) }.disabled(manager.busy != nil || !files.fileExists(atPath: prefix.url.path))
+                        Menu("Game State") {
+                            Button("Copy Switch Report") { manager.copySwitchReport(prefix) }
+                            if prefix.label == "Default" {
+                                Button("Restore Missing FEX DLL…") { manager.recover(prefix, using: .module) }
+                                Button("Archive Default & Start Fresh…") { manager.recover(prefix, using: .archive) }
+                            }
+                        }.fixedSize().disabled(manager.busy != nil)
+                    }
                 }.padding(5)
             }
         }
