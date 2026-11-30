@@ -176,17 +176,12 @@ struct HadronVersions {
     }
 
     func stageImage(_ image: URL, release: Release, repairWhenIdle: (() throws -> Void)? = nil) throws -> HadronBuild {
-        let asset = try release.package(for: .hadron)
-        guard try DefaultState.type(image) == .typeRegular, try Release.digest(image) == asset.digest else {
-            throw ManagerError("The Hadron disk image failed its upstream SHA-256 check.")
+        guard let digest = try release.package(for: .hadron).digest else { throw ManagerError("The Hadron release has no published SHA-256.") }
+        return try HadronDiskImage().stage(image, digest: digest) { volume in
+            let app = volume.appendingPathComponent("Hadron.app")
+            guard try DefaultState.type(app) == .typeDirectory else { throw ManagerError("The Hadron disk image is missing its app.") }
+            return try stageApp(app, version: release.version, repairWhenIdle: repairWhenIdle)
         }
-        let mount = files.temporaryDirectory.appendingPathComponent("smm-hadron-" + UUID().uuidString)
-        try files.createDirectory(at: mount, withIntermediateDirectories: false)
-        defer { _ = rmdir(mount.path) }
-        try runProcess("/usr/bin/hdiutil", ["attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount.path, image.path])
-        let result = Result { try stageApp(mount.appendingPathComponent("Hadron.app"), version: release.version, repairWhenIdle: repairWhenIdle) }
-        try runProcess("/usr/bin/hdiutil", ["detach", mount.path])
-        return try result.get()
     }
 
     private func idle() throws {

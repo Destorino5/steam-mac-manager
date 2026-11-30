@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 @main struct RealHadronImages {
@@ -14,6 +15,7 @@ import Foundation
                                  hadronApp: root.appendingPathComponent("Hadron.app"))
         let versions = HadronVersions(config: config)
         var staged = [String: HadronBuild]()
+        var packages = [String: URL]()
         for version in ["0.4.1", "0.4.0"] {
             let data = try Data(contentsOf: disk.appendingPathComponent(".build/hadron-\(version).json"))
             let release = try JSONDecoder().decode(Release.self, from: data)
@@ -22,11 +24,65 @@ import Foundation
             let image = try await release.download(.hadron, into: root.appendingPathComponent("Downloads"))
             let build = try versions.stageImage(image, release: release)
             staged[version] = build
+            packages[version] = image
             print("PASS official Hadron \(build.id), disk image \(asset.digest ?? ""), verified staged app and Valve files")
         }
         guard try Set(versions.staged().map(\.version)) == ["0.4.0", "0.4.1"] else { throw ManagerError("Missing real release after staging.") }
         // Real staged applications, real manager registration and pointer; the Steam host is a fixture.
         guard let first = staged["0.4.0"]?.id, let second = staged["0.4.1"]?.id else { throw ManagerError("Missing build ID.") }
+        guard let older = packages["0.4.0"], let newer = packages["0.4.1"] else { throw ManagerError("Missing official images.") }
+        let oldDigest = try Release.digest(older), newDigest = try Release.digest(newer)
+        let heldMount = files.temporaryDirectory.appendingPathComponent("smm-finder-fixture-" + UUID().uuidString)
+        try files.createDirectory(at: heldMount, withIntermediateDirectories: false)
+        defer { _ = rmdir(heldMount.path) }
+
+        // Keep the other identically named release mounted throughout. A label alone
+        // would select the wrong signed build. A busy original must take the copy path.
+        try HadronDiskImage.attachReadOnly(newer, at: heldMount)
+        defer { if HadronDiskImage.mountedVolume(for: newer) != nil { try? HadronDiskImage.eject(heldMount) } }
+        guard HadronDiskImage.mountedVolume(for: newer)?.resolvingSymlinksInPath().path == heldMount.resolvingSymlinksInPath().path else {
+            throw ManagerError("Could not identify the externally opened 0.4.1 image.")
+        }
+        let borrowed = HadronDiskImage(attach: { _, _ in throw ManagerError("A mounted release was attached twice.") })
+        let fromOpen = try borrowed.stage(newer, digest: newDigest) { volume in
+            try versions.stageApp(volume.appendingPathComponent("Hadron.app"), version: "0.4.1")
+        }
+        guard fromOpen.id == second, HadronDiskImage.mountedVolume(for: newer) != nil else { throw ManagerError("Lost the external mount.") }
+        print("PASS borrowed the exact already-open release and left it mounted")
+
+        var attempts = 0, copyURL: URL?
+        let contended = HadronDiskImage(attach: { candidate, mount in
+            attempts += 1
+            if candidate == older {
+                throw ManagerError("hdiutil exited 1. hdiutil: WARNING: deprecated. hdiutil: attach failed - Resource busy")
+            }
+            guard mount == nil, candidate != newer, try Release.digest(candidate) == oldDigest else { throw ManagerError("Retry picked the wrong image.") }
+            copyURL = candidate
+            try HadronDiskImage.attachReadOnly(candidate, at: mount)
+        })
+        let recovered = try contended.stage(older, digest: oldDigest) { volume in
+            try versions.stageApp(volume.appendingPathComponent("Hadron.app"), version: "0.4.0")
+        }
+        guard recovered.id == first, attempts == 2, let copyURL, !files.fileExists(atPath: copyURL.path),
+              HadronDiskImage.mountedVolume(for: newer) != nil, try Release.digest(older) == oldDigest else {
+            throw ManagerError("The busy retry lost the cached file or disturbed the external image.")
+        }
+        print("PASS injected Resource busy, mounted a verified private copy of 0.4.0 while 0.4.1 was open, ejected the copy and preserved the cache")
+        var failures = 0
+        let refuse = HadronDiskImage(attach: { _, _ in failures += 1; throw ManagerError("Resource busy") })
+        do {
+            _ = try refuse.stage(older, digest: oldDigest) { _ in throw ManagerError("Unexpected staging after persistent busy") }
+            throw ManagerError("Expected a busy error")
+        } catch {
+            guard failures == 3, error.localizedDescription.contains("verified download is cached") else { throw error }
+        }
+        let wrongHash = try? borrowed.stage(older, digest: newDigest) { _ in throw ManagerError("Unexpected stage for a bad checksum") }
+        guard wrongHash == nil, try versions.staged().count == 2, try versions.selection().current == nil else {
+            throw ManagerError("A failed stage changed staged builds or the active runtime.")
+        }
+        try HadronDiskImage.eject(heldMount)
+        print("PASS persistent busy preserved both builds and the original runtime selection")
+
         let original = versions.builds.appendingPathComponent(first + "/Hadron.app")
         let registered = Integration(support: root, resources: resources, steamApp: steam, notProtonApp: np, hadronApp: original)
         let hook = original.appendingPathComponent("Contents/SharedSupport/runtime/steam/notproton.dylib")
