@@ -10,6 +10,7 @@ struct HoloCureSaves {
     private struct Save {
         let folder: URL
         let scope: String
+        let profile: String
         let file: URL
     }
 
@@ -51,7 +52,7 @@ struct HoloCureSaves {
                           ((try files.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.uint64Value ?? 0) > 0 else {
                         throw ManagerError("The Default save_n.dat is empty or has an unexpected type.")
                     }
-                    matches.append(Save(folder: folder, scope: scope, file: file))
+                    matches.append(Save(folder: folder, scope: scope, profile: user.lastPathComponent, file: file))
                 }
             }
         }
@@ -61,10 +62,18 @@ struct HoloCureSaves {
         return save
     }
 
-    private func target(for save: Save, from parent: URL) -> String {
-        let baseCount = game.root.pathComponents.count
-        let up = parent.pathComponents.dropFirst(baseCount).map { _ in ".." }
-        return (up + Array(save.folder.pathComponents.dropFirst(baseCount))).joined(separator: "/")
+    private func target(for save: Save) -> String {
+        // Build from the known layout. Foundation can enumerate the same volume using
+        // a different absolute spelling (for example /private/var and /var).
+        let up = Array(repeating: "..", count: hadronProfile.count + 1)
+        let down = ["pfx", "drive_c", "users", save.profile, "AppData", save.scope, save.folder.lastPathComponent]
+        return (up + down).joined(separator: "/")
+    }
+
+    private func sameDirectory(_ a: URL, _ b: URL) -> Bool {
+        var first = stat(), second = stat()
+        return stat(a.path, &first) == 0 && stat(b.path, &second) == 0 &&
+            first.st_dev == second.st_dev && first.st_ino == second.st_ino
     }
 
     private func managedFolders() throws -> [URL] {
@@ -82,7 +91,8 @@ struct HoloCureSaves {
         let save = try source()
         guard links.count == 1, let link = links.first,
               link.deletingLastPathComponent().lastPathComponent == save.scope,
-              try files.destinationOfSymbolicLink(atPath: link.path) == target(for: save, from: link.deletingLastPathComponent()) else {
+              try files.destinationOfSymbolicLink(atPath: link.path) == target(for: save),
+              sameDirectory(link, save.folder) else {
             throw ManagerError("The managed HoloCure folder has an unrecognised link. Reveal the prefix to inspect it.")
         }
         return (save, link)
@@ -153,14 +163,22 @@ struct HoloCureSaves {
             // The live CrossOver directory never moves. On exchange the old Hadron
             // directory becomes the backup, including any independent progress.
             let stage = backup.appendingPathComponent("Hadron")
-            let relative = target(for: save, from: parent)
-            try files.createSymbolicLink(atPath: stage.path, withDestinationPath: relative)
+            let relative = target(for: save)
+            guard symlink(relative, stage.path) == 0 else {
+                throw ManagerError("The library could not create the HoloCure folder link. \(String(cString: strerror(errno)))")
+            }
             do {
                 if existing.isEmpty { try DefaultState.move(stage, to: live) }
                 else { try exchange(stage, live) }
             } catch {
                 try? files.removeItem(at: stage)
                 throw error
+            }
+            guard sameDirectory(live, save.folder) else {
+                if existing.isEmpty { try DefaultState.move(live, to: stage) }
+                else { try exchange(stage, live) }
+                try? files.removeItem(at: stage)
+                throw ManagerError("The managed path could not open the original HoloCure folder. The previous layout was restored.")
             }
             return backup
         }
@@ -185,11 +203,10 @@ struct HoloCureSaves {
     // so the resulting backup works independently of the live installation.
     func materialiseBackup(in staging: URL) throws {
         guard let (save, link) = try shared() else { return }
-        let prefix = game.root.appendingPathComponent("smm-hadron/pfx")
-        let relative = link.pathComponents.dropFirst(prefix.pathComponents.count)
+        let relative = ["drive_c", "users", "steamuser", "AppData", save.scope, link.lastPathComponent]
         let copy = relative.reduce(staging) { $0.appendingPathComponent($1) }
         guard try DefaultState.type(copy) == .typeSymbolicLink,
-              try files.destinationOfSymbolicLink(atPath: copy.path) == target(for: save, from: link.deletingLastPathComponent()) else {
+              try files.destinationOfSymbolicLink(atPath: copy.path) == target(for: save) else {
             throw ManagerError("The HoloCure link in the backup did not match the live prefix.")
         }
         try files.removeItem(at: copy)

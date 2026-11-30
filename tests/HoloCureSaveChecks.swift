@@ -16,7 +16,11 @@ func checkHoloCureSaves(in root: URL) throws {
         try Data(text.utf8).write(to: file, options: .atomic)
     }
     func read(_ folder: URL) throws -> String {
-        try String(contentsOf: folder.appendingPathComponent(progress), encoding: .utf8)
+        do { return try String(contentsOf: folder.appendingPathComponent(progress), encoding: .utf8) }
+        catch {
+            let link = (try? files.destinationOfSymbolicLink(atPath: folder.path)) ?? "real or absent"
+            throw ManagerError("Could not read fixture progress at \(folder.path), link = \(link), error = \(error)")
+        }
     }
     try write("A-CrossOver", source.appendingPathComponent(progress))
     try files.createSymbolicLink(atPath: users.appendingPathComponent("steamuser").path, withDestinationPath: "crossover")
