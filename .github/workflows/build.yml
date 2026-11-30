@@ -57,7 +57,7 @@ jobs:
             releases/*.md
   official-images:
     if: github.event_name != 'pull_request'
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
