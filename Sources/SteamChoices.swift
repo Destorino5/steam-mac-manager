@@ -37,7 +37,8 @@ struct CrossOverRelease {
             var cal = Calendar(identifier: .gregorian)
             cal.timeZone = TimeZone(secondsFromGMT: 0)!
             let parts = DateComponents(year: y, month: m, day: d)
-            guard let date = cal.date(from: parts), cal.dateComponents([.year, .month, .day], from: date) == parts else { return nil }
+            guard let date = cal.date(from: parts), cal.component(.year, from: date) == y,
+                  cal.component(.month, from: date) == m, cal.component(.day, from: date) == d else { return nil }
             version = g[0] + g[1] + g[2]
             preview = true
         } else if let g = groups(Self.stableName) {

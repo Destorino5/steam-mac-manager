@@ -39,12 +39,18 @@ jobs:
           sh tests/test-hadron-switch.sh .build/upstream-hadron
           sh tests/test-descriptor.sh .build/upstream-notproton
           sh tests/test-panel.sh .build/upstream-notproton
+      - uses: actions/checkout@v4
+        with:
+          ref: bc53eadff129c1d7e5e8ec8bed5a6ffd500046a1
+          path: .build/alpha7
+          sparse-checkout: Resources/adapter
+          persist-credentials: false
       - name: Exercise registration, recovery, package selection and prefixes
         run: |
           sh scripts/build-fex-runner.sh .build/fex-runner native
           xcrun clang -Wall -Wextra -Werror -O2 Helpers/HadronEntry.c -o .build/hadron-entry
           /usr/bin/codesign --force --sign - .build/hadron-entry
-          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,Prefixes,DefaultState,HoloCureSaves,FEXCheck,FEXRegistry,FEXTool,SteamChoices,SteamChoiceRegistration,HadronDiskImage,HadronVersions}.swift tests/{CoreChecks,DefaultStateChecks,HoloCureSaveChecks,HadronVersionChecks}.swift -o .build/core-checks
+          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,Prefixes,DefaultState,HoloCureSaves,FEXCheck,FEXRegistry,FEXTool,SteamChoices,SteamChoiceRegistration,HadronDiskImage,HadronVersions}.swift tests/{CoreChecks,DefaultStateChecks,HoloCureSaveChecks,HadronVersionChecks,SteamChoiceChecks}.swift -o .build/core-checks
           .build/core-checks
       - name: Build and verify the Apple Silicon app
         run: sh scripts/package.sh
@@ -79,6 +85,7 @@ jobs:
           done
       - name: Stage and switch the official Hadron DMGs
         run: |
+          sh scripts/build-fex-runner.sh .build/fex-runner native
           xcrun clang -Wall -Wextra -Werror -O2 Helpers/HadronEntry.c -o .build/hadron-entry
           /usr/bin/codesign --force --sign - .build/hadron-entry
           xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,Prefixes,DefaultState,HoloCureSaves,FEXCheck,FEXRegistry,FEXTool,SteamChoices,SteamChoiceRegistration,HadronDiskImage,HadronVersions}.swift tests/{RealHadronImages,HadronInterruptedStage}.swift -o .build/official-images

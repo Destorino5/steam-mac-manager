@@ -70,8 +70,8 @@ final class Manager: ObservableObject {
         fexBuilds = deployed + installed.filter { old in !deployed.contains { $0.id == old.id } }
         do {
             let state = try config.validateOwnedFiles()
-            hasRegistration = state.tool || state.plugin
-            registration = state.tool && state.plugin ? "Registered on disk" : hasRegistration ? "Partial registration" : "Available to register"
+            hasRegistration = state.tool
+            registration = state.tool && state.plugin ? "Registered on disk" : (state.tool || (state.plugin && !choicesEnabled)) ? "Partial registration" : "Available to register"
         } catch {
             hasRegistration = false
             registration = error.localizedDescription

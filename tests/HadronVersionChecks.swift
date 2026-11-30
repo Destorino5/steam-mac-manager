@@ -83,6 +83,11 @@ func checkHadronVersions(in root: URL) throws {
     try check(rejects { try versions.activate("../bogus") {} }, "reject invalid selection")
     try versions.activate(b) {}
     try check(try versions.selection().current == b && versions.selection().previous == a, "capture the legacy app before activation")
+    try checkSteamChoices(config: config, first: a, second: b) {
+        let newer = base.appendingPathComponent("D/Hadron.app")
+        try app(newer, version: "0.4.10", id: "0.4.10-000000dd")
+        return try versions.stageApp(newer, version: "0.4.10").id
+    }
     try config.install {}
     try check(try versions.selection().current == b && versions.selection().previous == a, "refresh preserves selection and rollback")
     let managed = game.appendingPathComponent("smm-hadron")

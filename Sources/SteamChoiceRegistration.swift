@@ -108,7 +108,10 @@ struct SteamChoiceRegistration {
             let stage = work.appendingPathComponent(choice.id)
             try files.createDirectory(at: stage, withIntermediateDirectories: false)
             let next = try record(for: choice, in: stage)
-            if next != old { replacements.append((stage, dest, old != nil)) }
+            if next != old {
+                if choice.engine == .hadron, let pin = choice.pin { try HadronVersions(config: config).verifyForSteam(pin) }
+                replacements.append((stage, dest, old != nil))
+            }
         }
         for dir in retire { _ = try Receipt.read(dir, verify: true) }
         for (stage, dest, present) in replacements {

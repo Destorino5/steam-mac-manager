@@ -116,6 +116,21 @@ import Foundation
                                            format: .xml, options: 0).write(to: steam.appendingPathComponent("Contents/Info.plist"))
         let managed = HadronVersions(config: registered)
         try registered.install {}
+        let choices = SteamChoiceRegistration(config: registered, binary: disk.appendingPathComponent(".build/fex-runner"))
+        guard try choices.sync(requireSteamQuit: {}) == 3 else { throw ManagerError("Missing official Hadron Steam choices.") }
+        let menu = try choices.desired()
+        guard Set(menu.map(\.title)) == ["SMM Hadron 0.4.0", "SMM Hadron 0.4.1", "SMM Hadron Latest"] else {
+            throw ManagerError("Incorrect names for official Hadron Steam entries.")
+        }
+        for item in menu {
+            let folder = choices.tools.appendingPathComponent(item.id)
+            _ = try SteamChoiceRegistration.Receipt.read(folder, verify: true)
+            let target = try HadronVersions.launchDirectory(in: root, pin: item.pin)
+            guard target.lastPathComponent == (item.pin ?? second) else { throw ManagerError("Incorrect official runtime for " + item.title) }
+            try runProcess(folder.appendingPathComponent("run").path, ["getcompatpath"],
+                           environment: ["STEAM_COMPAT_DATA_PATH": root.appendingPathComponent("Steam/steamapps/compatdata/2420510").path])
+        }
+        print("PASS published signed 0.4.0 and 0.4.1 as independent Steam pins and Latest, resolved each and invoked all three compatibility tools")
         try managed.activate(second) {}
         guard try managed.selection().current == second, try managed.selection().previous == first else { throw ManagerError("Real activation selected the wrong build.") }
         try files.removeItem(at: root.appendingPathComponent("Downloads"))

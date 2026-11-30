@@ -8,22 +8,34 @@ const { panel, details, walk, FORMS } = require(path.resolve(upstream, 'dylib/te
 const [ready, feats] = execFileSync(emitter, ['read-plugin', fixtureHome], { encoding: 'utf8' }).trim().split('\n');
 const tool = 'smm-proton-hadron';
 const guarded = 'smm-proton-27.0.0.41303-fex';
+const fex = ['notproton-fex', guarded, 'smm-proton-cx-fex-preview-latest', 'smm-proton-cx-fex-preview-27.0.0.41303-fex',
+    'smm-proton-cx-fex-stable-latest'];
+const rosetta = ['notproton-26.3', 'smm-proton-cx-rosetta-preview-27.0.0.41303-fex',
+    'smm-proton-cx-rosetta-preview-latest', 'smm-proton-cx-rosetta-stable-latest', 'smm-proton-cx-rosetta-stable-26.3.0.39832'];
+const hadronIDs = [tool, 'smm-proton-hadron-0.4.0-db928256', 'smm-proton-hadron-0.4.1-b987338b', 'smm-proton-hadron-latest'];
 const hud = 'Hadron Metal HUD';
 const scale = 'Hadron MetalFX upscaling';
 const expected = [hud, scale, 'Hadron vertical sync', 'Hadron precise scrolling'].sort();
 for (const form of Object.keys(FORMS)) {
     const { render, written } = panel(emitter, form, undefined, {
-        ready, feats, tools: ['notproton-26.3', 'notproton-fex', guarded], fexTools: ['notproton-fex', guarded],
+        ready, feats, tools: [...rosetta, ...fex], fexTools: fex,
     });
     const rows = (selected, options = '-novid') =>
         walk(render({ details: details(options, { strCompatToolName: selected }) })).filter(node => node.props?.label);
     const labels = nodes => nodes.map(node => node.props.label);
-    for (const selected of ['notproton-26.3', 'notproton-fex', guarded]) {
+    for (const selected of [...rosetta, ...fex]) {
         const names = labels(rows(selected));
         assert(names.includes('MSync') && names.includes('Graphics'), selected);
         assert(!names.some(name => expected.includes(name)));
+        assert.equal(names.includes('FEX'), fex.includes(selected), selected);
+        assert.equal(names.includes('Advertise AVX2 to Rosetta'), rosetta.includes(selected), selected);
     }
-    const hadron = rows(tool);
+    for (const selected of hadronIDs) {
+        const names = labels(rows(selected));
+        assert.deepEqual(names.filter(name => name.startsWith('Hadron ')).sort(), expected);
+        assert(!names.includes('MSync'), selected);
+    }
+    const hadron = rows(hadronIDs[1]);
     assert.deepEqual(labels(hadron).filter(name => name.startsWith('Hadron ')).sort(), expected);
     assert(!labels(hadron).includes('MSync'));
     hadron.find(n => n.props.label === hud).props.onChange(true);

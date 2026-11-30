@@ -120,6 +120,11 @@ struct HadronVersions {
         return dir
     }
 
+    func verifyForSteam(_ id: String) throws {
+        guard Self.validID(id) else { throw ManagerError("Invalid staged Hadron build ID.") }
+        _ = try verified(builds.appendingPathComponent(id), id: id)
+    }
+
     private func verified(_ folder: URL, id: String) throws -> HadronBuild {
         let app = folder.appendingPathComponent("Hadron.app")
         guard try DefaultState.type(folder) == .typeDirectory, try DefaultState.type(app) == .typeDirectory else {
