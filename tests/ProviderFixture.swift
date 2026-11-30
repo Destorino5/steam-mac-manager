@@ -44,8 +44,11 @@ func testValveLauncher(_ root: URL) throws {
     try provider.install {}
     try provider.restore {}
     guard config.host == .absent else { throw ManagerError("The clean launcher was not restored.") }
-    try runProcess("/usr/bin/codesign", ["--verify", "--strict", "-R",
-        #"anchor apple generic and identifier "com.valvesoftware.steam" and certificate leaf[subject.OU] = "MXGJJ98X76""#,
-        config.steamApp.path])
+    try runProcess("/usr/bin/codesign", ["--verify", "--strict", config.steamApp.path])
+    for file in ["Contents/Info.plist", "Contents/MacOS/steam_osx", "Contents/_CodeSignature/CodeResources"] {
+        guard try Release.digest(source.appendingPathComponent(file)) == Release.digest(config.steamApp.appendingPathComponent(file)) else {
+            throw ManagerError("Restoring the Valve launcher changed " + file)
+        }
+    }
     print("PASS installed, resynced and restored a Valve-signed Steam launcher without NotProton or CrossOver")
 }
