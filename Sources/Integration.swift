@@ -152,16 +152,18 @@ struct Integration {
     func install(prepare: () throws -> Void) throws {
         try locked {
             guard host == .notProton else { throw ManagerError("Use Install, Update or Repair in NotProton, then refresh here.") }
-            guard files.isExecutableFile(atPath: runtime.appendingPathComponent("scripts/steam-run").path) else {
-                throw ManagerError("Install the official Hadron.app in Applications first.")
-            }
             let present = try validateOwnedFiles()
-            try prepare()
+            let keepSelected = try present.tool && HadronVersions(config: self).selection().current != nil
+            if !keepSelected {
+                guard files.isExecutableFile(atPath: runtime.appendingPathComponent("scripts/steam-run").path) else {
+                    throw ManagerError("Install the official Hadron.app in Applications first.")
+                }
+                try prepare()
+            }
             guard host == .notProton else {
                 throw ManagerError("Steam's settings provider changed during setup. Refresh local status before registering.")
             }
             let location = Data((runtime.path + "\n").utf8)
-            let keepSelected = try present.tool && HadronVersions(config: self).selection().current != nil
             try files.createDirectory(at: plugin.deletingLastPathComponent(), withIntermediateDirectories: true)
             try files.createDirectory(at: tool.deletingLastPathComponent(), withIntermediateDirectories: true)
             let stage = tool.deletingLastPathComponent().appendingPathComponent(".smm-" + UUID().uuidString)

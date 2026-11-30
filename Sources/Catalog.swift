@@ -89,28 +89,27 @@ struct Release: Decodable {
 
     func download(_ engine: Engine, into root: URL) async throws -> URL {
         let asset = try package(for: engine)
+        guard let expected = asset.digest else { throw ManagerError("The upstream package has no SHA-256.") }
         let folder = root.appendingPathComponent(engine.rawValue).appendingPathComponent(version)
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
         let destination = folder.appendingPathComponent(asset.name)
         if let type = try DefaultState.type(destination) {
             guard type == .typeRegular else { throw ManagerError("The saved package path is occupied.") }
-            if try Self.digest(destination) == asset.digest { return destination }
+            if try Self.digest(destination) == expected { return destination }
         }
         var request = URLRequest(url: asset.browser_download_url)
         request.timeoutInterval = 90
         let (downloaded, response) = try await URLSession.shared.download(for: request)
         defer { try? files.removeItem(at: downloaded) }
-        guard (response as? HTTPURLResponse)?.statusCode == 200,
-              try Self.digest(downloaded) == asset.digest else {
-            throw ManagerError("The download failed or its SHA-256 differed from GitHub's release metadata.")
-        }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw ManagerError("GitHub could not download this release package.") }
         // Publish only verified bytes. A failed replacement leaves the original cached file available for inspection.
         let staged = folder.appendingPathComponent(".download-" + UUID().uuidString)
         defer { try? files.removeItem(at: staged) }
         try files.moveItem(at: downloaded, to: staged)
-        try Self.publishDownload(staged, to: destination, digest: asset.digest!)
+        try Self.publishDownload(staged, to: destination, digest: expected)
         return destination
     }
+
     static func publishDownload(_ staged: URL, to destination: URL, digest: String) throws {
         guard try DefaultState.type(staged) == .typeRegular, try Self.digest(staged) == digest else {
             throw ManagerError("The staged package failed its SHA-256 check.")
@@ -119,5 +118,4 @@ struct Release: Decodable {
         guard type == nil || type == .typeRegular else { throw ManagerError("The saved package path is occupied.") }
         guard rename(staged.path, destination.path) == 0 else { throw ManagerError("Could not publish the verified package.") }
     }
-
 }

@@ -107,8 +107,13 @@ func checkHadronVersions(in root: URL) throws {
     try write("tampered", stagedC.appendingPathComponent("Hadron.app/Contents/SharedSupport/runtime/VERSION"))
     try check(rejects { try versions.activate(c) {} }, "corrupt staged app blocked before pointer update")
     try check(try versions.selection().current == b, "failed activation kept working B")
+    try check(rejects { _ = try versions.stageApp(third, version: "0.4.2") { throw ManagerError("Steam running") } }, "repair requires an idle machine")
+    _ = try versions.stageApp(third, version: "0.4.2") {}
+    try check(try versions.staged().contains(where: { $0.id == c }), "a damaged staged build can be repaired from verified media")
+    try check(try files.contentsOfDirectory(atPath: versions.builds.path).contains(where: { $0.hasPrefix(".recovered-" + c) }), "repair kept the former copy")
     try files.removeItem(at: config.hadronApp)
     try files.removeItem(at: bridge)
+    try config.install { throw ManagerError("Selected builds must refresh without the upstream app or a network fetch") }
     try versions.activate(a, rollback: true) {}
     let reverted = try launch("offline")
     reverted.waitUntilExit()

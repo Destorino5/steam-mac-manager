@@ -15,6 +15,19 @@ struct HadronVersions {
     private var helper: URL { config.resources.appendingPathComponent("hadron-entry") }
     private let runtimePath = "Hadron.app/Contents/SharedSupport/runtime"
     private let bridgePath = "Support/valve/bridge"
+    private let seal = "Hadron.app/Contents/_CodeSignature/CodeResources"
+
+    private struct Receipt: Codable {
+        let buildID: String
+        let entryDigest: String
+        let sealDigest: String
+    }
+
+    private func receipt(in folder: URL) throws -> Receipt {
+        let file = folder.appendingPathComponent("receipt.json")
+        guard try DefaultState.type(file) == .typeRegular else { throw ManagerError("The staged Hadron receipt is missing.") }
+        return try JSONDecoder().decode(Receipt.self, from: Data(contentsOf: file))
+    }
 
     static func validID(_ id: String) -> Bool {
         id.range(of: #"^[0-9]+(?:\.[0-9]+)+-[0-9a-f]{8}\z"#, options: .regularExpression) != nil
@@ -75,11 +88,11 @@ struct HadronVersions {
     func staged() throws -> [HadronBuild] {
         guard try directories(create: false) else { return [] }
         let folders = try files.contentsOfDirectory(at: builds, includingPropertiesForKeys: nil)
-        return try folders.filter { Self.validID($0.lastPathComponent) }.map {
-            guard try DefaultState.type($0) == .typeDirectory else { throw ManagerError("A staged Hadron build points elsewhere.") }
-            let build = try info($0.appendingPathComponent("Hadron.app"))
-            guard build.id == $0.lastPathComponent else { throw ManagerError("A staged Hadron build has an inconsistent identity.") }
-            return build
+        return folders.compactMap { folder -> HadronBuild? in
+            let id = folder.lastPathComponent
+            guard Self.validID(id), (try? DefaultState.type(folder)) == .typeDirectory,
+                  (try? receipt(in: folder).buildID) == id else { return nil }
+            return HadronBuild(version: String(id.prefix(while: { $0 != "-" })), id: id)
         }.sorted { $0.id.compare($1.id, options: .numeric) == .orderedDescending }
     }
 
@@ -90,9 +103,11 @@ struct HadronVersions {
         }
         let build = try info(app)
         let entry = folder.appendingPathComponent("scripts/steam-run")
+        let record = try receipt(in: folder)
         guard build.id == id, try DefaultState.type(entry) == .typeRegular,
               files.isExecutableFile(atPath: entry.path),
-              files.contentsEqual(atPath: entry.path, andPath: helper.path) else {
+              record.buildID == id, try Release.digest(entry) == record.entryDigest,
+              try Release.digest(folder.appendingPathComponent(seal)) == record.sealDigest else {
             throw ManagerError("The saved Hadron build or its Steam entry differs from the staged copy.")
         }
         try runProcess("/usr/bin/codesign", ["--verify", "--strict", app.path])
@@ -104,20 +119,27 @@ struct HadronVersions {
 
     // An incomplete staging directory is never selectable. Concurrent callers publish with an
     // exclusive rename, then verify a winner using the same app signature and build identity.
-    func stageApp(_ app: URL, version: String) throws -> HadronBuild {
+    func stageApp(_ app: URL, version: String, repairWhenIdle: (() throws -> Void)? = nil) throws -> HadronBuild {
         let build = try info(app)
         guard build.version == version else { throw ManagerError("The Hadron app version differs from the selected release.") }
         _ = try directories(create: true)
         let destination = builds.appendingPathComponent(build.id)
-        if try DefaultState.type(destination) != nil { return try verified(destination, id: build.id) }
+        if try DefaultState.type(destination) != nil {
+            do { return try verified(destination, id: build.id) }
+            catch { guard let repairWhenIdle else { throw error }; try repairWhenIdle() }
+        }
         try runProcess("/usr/bin/codesign", ["--verify", "--strict", app.path])
         let stage = builds.appendingPathComponent(".staging-" + UUID().uuidString)
         try files.createDirectory(at: stage, withIntermediateDirectories: false)
-        defer { try? files.removeItem(at: stage) }
+        var discardStage = true
+        defer { if discardStage { try? files.removeItem(at: stage) } }
         try runProcess("/usr/bin/ditto", [app.path, stage.appendingPathComponent("Hadron.app").path])
         let entry = stage.appendingPathComponent("scripts/steam-run")
         try files.createDirectory(at: entry.deletingLastPathComponent(), withIntermediateDirectories: false)
         try files.copyItem(at: helper, to: entry)
+        let record = Receipt(buildID: build.id, entryDigest: try Release.digest(helper),
+                             sealDigest: try Release.digest(app.appendingPathComponent("Contents/_CodeSignature/CodeResources")))
+        try JSONEncoder().encode(record).write(to: stage.appendingPathComponent("receipt.json"))
         let upstream = config.support.appendingPathComponent("Hadron")
         let support = stage.appendingPathComponent("Support")
         try files.createDirectory(at: support, withIntermediateDirectories: false)
@@ -129,11 +151,31 @@ struct HadronVersions {
         if try DefaultState.type(work) != nil { try files.removeItem(at: work) }
         _ = try verified(stage, id: build.id)
         do { try DefaultState.move(stage, to: destination) }
-        catch { guard try DefaultState.type(destination) == .typeDirectory else { throw error }; return try verified(destination, id: build.id) }
+        catch {
+            guard try DefaultState.type(destination) == .typeDirectory else { throw error }
+            if let winner = try? verified(destination, id: build.id) { return winner }
+            guard let repairWhenIdle else { throw ManagerError("Re-stage this build from Runtimes with Steam closed to repair it.") }
+            try config.locked {
+                try withIdleRuntime {
+                    try repairWhenIdle()
+                    if (try? verified(destination, id: build.id)) != nil { return }
+                    guard try receipt(in: destination).buildID == build.id else {
+                        throw ManagerError("An unfamiliar folder occupies the staged build location.")
+                    }
+                    let kept = builds.appendingPathComponent(".recovered-" + build.id + "-" + UUID().uuidString)
+                    guard renamex_np(stage.path, destination.path, UInt32(RENAME_SWAP)) == 0 else {
+                        throw ManagerError("Could not atomically replace the damaged Hadron build.")
+                    }
+                    // After the exchange this name holds the user's entire damaged copy.
+                    discardStage = false
+                    try DefaultState.move(stage, to: kept)
+                }
+            }
+        }
         return build
     }
 
-    func stageImage(_ image: URL, release: Release) throws -> HadronBuild {
+    func stageImage(_ image: URL, release: Release, repairWhenIdle: (() throws -> Void)? = nil) throws -> HadronBuild {
         let asset = try release.package(for: .hadron)
         guard try DefaultState.type(image) == .typeRegular, try Release.digest(image) == asset.digest else {
             throw ManagerError("The Hadron disk image failed its upstream SHA-256 check.")
@@ -142,7 +184,7 @@ struct HadronVersions {
         try files.createDirectory(at: mount, withIntermediateDirectories: false)
         defer { _ = rmdir(mount.path) }
         try runProcess("/usr/bin/hdiutil", ["attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount.path, image.path])
-        let result = Result { try stageApp(mount.appendingPathComponent("Hadron.app"), version: release.version) }
+        let result = Result { try stageApp(mount.appendingPathComponent("Hadron.app"), version: release.version, repairWhenIdle: repairWhenIdle) }
         try runProcess("/usr/bin/hdiutil", ["detach", mount.path])
         return try result.get()
     }
@@ -172,6 +214,18 @@ struct HadronVersions {
         }
     }
 
+    private func withIdleRuntime(_ operation: () throws -> Void) throws {
+        let fd = open(root.appendingPathComponent("launch.lock").path, O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 0o600)
+        guard fd >= 0 else { throw ManagerError("Could not open the managed Hadron launch lock.") }
+        defer { close(fd) }
+        var statInfo = stat()
+        guard fstat(fd, &statInfo) == 0, statInfo.st_mode & S_IFMT == S_IFREG, flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+            throw ManagerError("A managed Hadron launch is still active. Quit the game before switching builds.")
+        }
+        try idle()
+        try operation()
+    }
+
     func activate(_ target: String, rollback: Bool = false, requireSteamQuit: () throws -> Void) throws {
         guard Self.validID(target) else { throw ManagerError("Invalid Hadron build ID.") }
         try requireSteamQuit()
@@ -181,32 +235,26 @@ struct HadronVersions {
                 throw ManagerError("Register Hadron on the Status page with NotProton as the Steam settings provider first.")
             }
             _ = try directories(create: true)
-            let fd = open(root.appendingPathComponent("launch.lock").path, O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 0o600)
-            guard fd >= 0 else { throw ManagerError("Could not open the managed Hadron launch lock.") }
-            defer { close(fd) }
-            var statInfo = stat()
-            guard fstat(fd, &statInfo) == 0, statInfo.st_mode & S_IFMT == S_IFREG, flock(fd, LOCK_EX | LOCK_NB) == 0 else {
-                throw ManagerError("A managed Hadron launch is still active. Quit the game before switching builds.")
-            }
-            try idle()
-            let old = try selection()
-            if rollback, old.previous != target { throw ManagerError("The previous Hadron build changed. Refresh Runtimes before rolling back.") }
-            _ = try verified(builds.appendingPathComponent(target), id: target)
-            if old.current == target { return }
-            let previous: String
-            if let selected = old.current { previous = selected }
-            else {
-                guard try String(contentsOf: pointer, encoding: .utf8) == config.runtime.path + "\n" else {
-                    throw ManagerError("The app supplying the current Hadron runtime moved. Refresh its registration before switching builds.")
+            try withIdleRuntime {
+                let old = try selection()
+                if rollback, old.previous != target { throw ManagerError("The previous Hadron build changed. Refresh Runtimes before rolling back.") }
+                _ = try verified(builds.appendingPathComponent(target), id: target)
+                if old.current == target { return }
+                let previous: String
+                if let selected = old.current { previous = selected }
+                else {
+                    guard try String(contentsOf: pointer, encoding: .utf8) == config.runtime.path + "\n" else {
+                        throw ManagerError("The app supplying the current Hadron runtime moved. Refresh its registration before switching builds.")
+                    }
+                    let installed = try info(config.hadronApp)
+                    previous = try stageApp(config.hadronApp, version: installed.version).id
                 }
-                let installed = try info(config.hadronApp)
-                previous = try stageApp(config.hadronApp, version: installed.version).id
+                try requireSteamQuit()
+                try idle()
+                let location = builds.appendingPathComponent(target).path
+                let data = "\(location)\n\(previous == target ? "" : previous)\n"
+                try Data(data.utf8).write(to: pointer, options: .atomic)
             }
-            try requireSteamQuit()
-            try idle()
-            let location = builds.appendingPathComponent(target).path
-            let data = "\(location)\n\(previous == target ? "" : previous)\n"
-            try Data(data.utf8).write(to: pointer, options: .atomic)
         }
     }
 }

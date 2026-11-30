@@ -11,6 +11,12 @@ func installedVersion(_ engine: Engine) -> String? {
     plist(appURL(engine.rawValue).appendingPathComponent("Contents/Info.plist"))["CFBundleShortVersionString"] as? String
 }
 
+private func requireSteamClosed() throws {
+    if !NSRunningApplication.runningApplications(withBundleIdentifier: "com.valvesoftware.steam").isEmpty {
+        throw ManagerError("Quit Steam with ⌘Q, then try again.")
+    }
+}
+
 @MainActor
 final class Manager: ObservableObject {
     @Published var host = SteamHost.absent
@@ -19,6 +25,7 @@ final class Manager: ObservableObject {
     @Published var registeredFEX = Set<String>()
     @Published var registration = ""
     @Published var hasRegistration = false
+    @Published var checkingReleases = false
     @Published var busy: String?
     @Published var message: String?
     @Published var releases: [Engine: Release] = [:]
@@ -79,7 +86,10 @@ final class Manager: ObservableObject {
     }
 
     func checkReleases() {
-        activity("Checking upstream releases…") {
+        guard !checkingReleases else { return }
+        checkingReleases = true
+        Task {
+            defer { self.checkingReleases = false }
             await withTaskGroup(of: (Engine, Release?, String?).self) { group in
                 for engine in Engine.allCases {
                     group.addTask {
@@ -100,7 +110,6 @@ final class Manager: ObservableObject {
                 if self.hadronReleases.isEmpty, let current = self.releases[.hadron] { self.hadronReleases = [current] }
                 self.catalogErrors[.hadron] = error.localizedDescription
             }
-            return nil
         }
     }
 
@@ -120,11 +129,10 @@ final class Manager: ObservableObject {
                 do {
                     let package = try await release.download(engine, into: root)
                     if engine == .hadron {
-                        let build = try await Task.detached { try versions.stageImage(package, release: release) }.value
+                        let build = try await Task.detached { try versions.stageImage(package, release: release, repairWhenIdle: requireSteamClosed) }.value
                         staged = "Hadron \(build.label) is staged. Activate it in Runtimes after quitting Steam."
                     } else { completed.append(package) }
-                }
-                catch { failures.append("\(engine.rawValue) — \(error.localizedDescription)") }
+                } catch { failures.append("\(engine.rawValue) — \(error.localizedDescription)") }
             }
             if !completed.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(completed) }
             if failures.isEmpty { return staged }
@@ -136,7 +144,7 @@ final class Manager: ObservableObject {
         let versions = HadronVersions(config: integration), root = packages
         activity("Staging Hadron \(release.version)…") {
             let image = try await release.download(.hadron, into: root)
-            let build = try await Task.detached { try versions.stageImage(image, release: release) }.value
+            let build = try await Task.detached { try versions.stageImage(image, release: release, repairWhenIdle: requireSteamClosed) }.value
             return "Staged Hadron \(build.label). Quit Steam when you are ready to activate it."
         }
     }
@@ -146,21 +154,13 @@ final class Manager: ObservableObject {
         activity(rollback ? "Rolling back managed Hadron…" : "Activating managed Hadron…") {
             try self.requireSteamQuit()
             try await Task.detached {
-                try versions.activate(build, rollback: rollback) {
-                    if !NSRunningApplication.runningApplications(withBundleIdentifier: "com.valvesoftware.steam").isEmpty {
-                        throw ManagerError("Quit Steam with ⌘Q before switching Hadron builds.")
-                    }
-                }
+                try versions.activate(build, rollback: rollback, requireSteamQuit: requireSteamClosed)
             }.value
             return "Hadron (Steam Mac Manager) now uses \(build). Open Steam and launch the game normally."
         }
     }
 
-    func requireSteamQuit() throws {
-        if NSWorkspace.shared.runningApplications.contains(where: { $0.bundleIdentifier == "com.valvesoftware.steam" }) {
-            throw ManagerError("Quit Steam with ⌘Q, then try again.")
-        }
-    }
+    func requireSteamQuit() throws { try requireSteamClosed() }
 
     func changeRegistration(remove: Bool) {
         let config = integration
@@ -376,7 +376,7 @@ struct ManagerWindow: View {
                     .foregroundStyle(.secondary)
                 HStack {
                     Button(manager.hasRegistration ? "Refresh Registration" : "Register Hadron") { manager.changeRegistration(remove: false) }
-                        .buttonStyle(.borderedProminent).disabled(manager.busy != nil || manager.host != .notProton || installedVersion(.hadron) == nil)
+                        .buttonStyle(.borderedProminent).disabled(manager.busy != nil || manager.host != .notProton || (installedVersion(.hadron) == nil && manager.activeHadron == nil))
                     if manager.hasRegistration {
                         Button("Remove Registration") { removing = true }.disabled(manager.busy != nil)
                     }
@@ -387,7 +387,7 @@ struct ManagerWindow: View {
 
     @ViewBuilder private var catalog: some View {
         HStack {
-            Button("Check for Updates") { manager.checkReleases() }
+            Button(manager.checkingReleases ? "Checking…" : "Check for Updates") { manager.checkReleases() }.disabled(manager.checkingReleases)
             let updates = Engine.allCases.filter { manager.updateAvailable($0) }
             Button("Download Updates") { manager.download(updates) }.disabled(updates.isEmpty)
         }.disabled(manager.busy != nil)
