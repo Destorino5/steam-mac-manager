@@ -108,6 +108,7 @@ func image(_ fill: UInt8) -> Data {
         try check(rejects { _ = try prefixes[0].backup(to: prefixes[0].url) }, "recursive backup refused")
 
         try checkDefaultRecovery(in: root)
+        try checkHoloCureSaves(in: root)
 
         for engine in Engine.allCases {
             let name = engine.package(version: "1.2.3")

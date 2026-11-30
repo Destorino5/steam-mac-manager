@@ -174,8 +174,11 @@ final class Manager: ObservableObject {
     enum Recovery: String {
         case archive = "Archive Default & Start Fresh", restore = "Restore Archive"
         case finish = "Finish Interrupted Operation", fex = "Repair CrossOver FEX"
+        case share = "Share HoloCure Save with Hadron", unshare = "Stop Sharing HoloCure Save"
         var detail: String {
             switch self {
+            case .share: return "Use the current CrossOver save in both tools on this Mac. The manager backs up the Default HoloCure folder and keeps any existing Hadron folder alongside it. Both tools then open the same local progress. Quit Steam and the game first."
+            case .unshare: return "Hadron receives an independent copy of today's shared progress. Future saves stay in the tool you choose. Your original sharing backup remains available."
             case .archive: return "The app moves this game's Default prefix and NotProton records, including its launch log, into a dated archive. CrossOver creates a fresh prefix on its next launch. Local-only saves stay in the archive. Wait for Steam Cloud to finish, then quit Steam."
             case .restore: return "The app returns this archive's prefix, local saves and NotProton records to Default. If a new Default already exists, archive it first."
             case .finish: return "The app completes the moves recorded for this game. Quit Steam before continuing."
@@ -189,6 +192,9 @@ final class Manager: ObservableObject {
         let alert = NSAlert()
         alert.messageText = "\(action.rawValue) for app \(prefix.appID)?"
         alert.informativeText = action.detail
+        if action == .archive, prefix.appID == HoloCureSaves.appID {
+            alert.informativeText += " If HoloCure shares its save, Hadron keeps an independent copy of the current progress."
+        }
         alert.addButton(withTitle: action.rawValue); alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         let check = FEXCheck(game: prefix.state, support: support)
@@ -196,6 +202,14 @@ final class Manager: ObservableObject {
             try self.requireSteamQuit()
             return try await Task.detached {
                 switch action {
+                case .share:
+                    if let backup = try HoloCureSaves(game: prefix.state).enable() {
+                        return "HoloCure now uses the Default save in both tools. Previous files are in \(backup.path)."
+                    }
+                    return "Hadron already shares the Default HoloCure save."
+                case .unshare:
+                    let changed = try HoloCureSaves(game: prefix.state).disable()
+                    return changed ? "Both tools now have independent copies of the current HoloCure save." : "HoloCure already uses independent folders."
                 case .archive:
                     let archive = try prefix.state.startFresh()
                     return "Default is archived in \(archive.lastPathComponent). Reopen Steam and select the same CrossOver variant."
@@ -366,6 +380,11 @@ struct ManagerWindow: View {
                         Menu("Game State") {
                             Button("Copy Switch Report") { manager.copySwitchReport(prefix) }
                             if prefix.label == "Default" {
+                                if prefix.appID == HoloCureSaves.appID {
+                                    Button("Share HoloCure Save with Hadron…") { manager.recover(prefix, using: .share) }
+                                    Button("Stop Sharing HoloCure Save…") { manager.recover(prefix, using: .unshare) }
+                                    Divider()
+                                }
                                 Button("Repair CrossOver FEX…") { manager.recover(prefix, using: .fex) }
                                 Button("Archive Default & Start Fresh…") { manager.recover(prefix, using: .archive) }
                             }

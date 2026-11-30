@@ -12,9 +12,15 @@ The Apple Silicon prototype targets NotProton 1.2.9 and Hadron 0.4.1. Hadron req
 
 ### Prefixes and removal
 
-The managed Hadron tool creates a separate Windows prefix at `steamapps/compatdata/<appID>/smm-hadron/pfx` in the game's Steam library. NotProton and existing stock tools keep their original location. Existing Hadron progress may therefore appear only under the default prefix. Use a disposable save for the first switch and the Steam Cloud test. Automatic save transfer, Cloud parity and cross-runtime prefix conversion are outside this alpha's verified behaviour.
+The managed Hadron tool creates a separate Windows prefix at `steamapps/compatdata/<appID>/smm-hadron/pfx` in the game's Steam library. NotProton and existing stock tools keep their original location. Existing Hadron progress may therefore appear only under the default prefix. Use a disposable save for the first switch and the Steam Cloud test. Progress for games that save inside their Windows profile can differ between the two prefixes.
 
 **Prefixes** can reveal either directory or make a backup with the game and Steam closed. Each backup is a new folder. To remove integration, switch any affected games to another tool in Steam, quit Steam, then choose **Remove Registration**. This removes the managed Hadron registration and plugin. To return the panel itself to stock Hadron, run Hadron's own **Repair** after removal.
+
+### HoloCure save sharing
+
+If HoloCure (2420510) opens in managed Hadron with an empty profile, keep the CrossOver save. After Steam finishes syncing, quit the game and Steam. Choose **Prefixes → App 2420510 · Default → Game State → Share HoloCure Save with Hadron…**. The manager backs up the original game folders and connects Hadron to the current Default save. You can close the manager, launch from Steam and switch tools as usual. This shares progress locally on this Mac.
+
+**Stop Sharing HoloCure Save…** gives each engine an independent copy of the current progress. The original backups are in the game's Steam library under `steamapps/compatdata/smm-default-archives/2420510/HoloCure-…`. A backup of the managed Hadron prefix also includes an independent save. Archiving Default while sharing keeps the current progress in Hadron. **Copy Switch Report** shows the save sizes, fingerprints and sharing state.
 
 ### CrossOver FEX recovery
 
@@ -24,4 +30,4 @@ For a recurring failure, quit Steam and open **Status → CrossOver options supp
 
 ## Releases and research
 
-Each version has its own [Mac acceptance checklist](releases/v0.1.0-alpha.4.md). Builds require a checklist matching `VERSION`. The CI job tests the launcher, NotProton's released settings parser, registration and prefix handling before producing an arm64 app. Long-form research and live test reports are retained on the [feature research branch](https://github.com/Destorino5/steam-mac-manager/tree/feature/research-notproton-hadron/research). Use the release tag to reproduce a testing build.
+Each version has its own [Mac acceptance checklist](releases/v0.1.0-alpha.5.md). Builds require a checklist matching `VERSION`. The CI job tests the launcher, NotProton's released settings parser, registration and prefix handling before producing an arm64 app. Long-form research and live test reports are retained on the [feature research branch](https://github.com/Destorino5/steam-mac-manager/tree/feature/research-notproton-hadron/research). Use the release tag to reproduce a testing build.

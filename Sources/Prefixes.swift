@@ -48,6 +48,18 @@ struct GamePrefix: Identifiable {
     }
 
     func backup(to folder: URL) throws -> URL {
+        if appID == HoloCureSaves.appID, archivePhase == nil {
+            return try state.offline(includeHadron: true) {
+                let parent = folder.resolvingSymlinksInPath().standardizedFileURL.path
+                let live = state.root.resolvingSymlinksInPath().standardizedFileURL.path
+                guard parent != live, !parent.hasPrefix(live + "/") else { throw ManagerError("Choose a backup folder outside both HoloCure prefixes.") }
+                return try copyPrefix(to: folder, materialiseSave: label == "Hadron (managed)")
+            }
+        }
+        return try copyPrefix(to: folder, materialiseSave: false)
+    }
+
+    private func copyPrefix(to folder: URL, materialiseSave: Bool) throws -> URL {
         let source = url.resolvingSymlinksInPath().standardizedFileURL
         let parent = folder.resolvingSymlinksInPath().standardizedFileURL
         guard parent.path != source.path, !parent.path.hasPrefix(source.path + "/") else {
@@ -58,6 +70,7 @@ struct GamePrefix: Identifiable {
         let destination = parent.appendingPathComponent(name)
         defer { try? files.removeItem(at: staging) }
         try runProcess("/usr/bin/ditto", [source.path, staging.path])
+        if materialiseSave { try HoloCureSaves(game: state).materialiseBackup(in: staging) }
         try files.moveItem(at: staging, to: destination)
         return destination
     }

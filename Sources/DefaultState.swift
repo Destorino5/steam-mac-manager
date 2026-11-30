@@ -62,7 +62,7 @@ struct DefaultState {
         return true
     }
 
-    func offline<T>(createRootIfMissing: Bool = false, _ action: () throws -> T) throws -> T {
+    func offline<T>(createRootIfMissing: Bool = false, includeHadron: Bool = false, _ action: () throws -> T) throws -> T {
         guard !id.isEmpty, id.utf8.allSatisfy({ (48...57).contains($0) }),
               root.deletingLastPathComponent().lastPathComponent == "compatdata" else { throw ManagerError("Select a game in a Steam library first.") }
         if createRootIfMissing, try Self.type(root) == nil {
@@ -72,17 +72,26 @@ struct DefaultState {
         guard try Self.type(root) == .typeDirectory else { throw ManagerError("This game's data folder is missing or points elsewhere.") }
         var locks = [Int32]()
         defer { for fd in locks { close(fd) } }
-        for name in [".notproton-rebuild.lock", ".notproton-prefix.lock"] {
+        var locksToTake = [(".notproton-rebuild.lock", "NotProton"), (".notproton-prefix.lock", "NotProton")]
+        var prefixRoots = [root]
+        let hadron = root.appendingPathComponent("smm-hadron")
+        if includeHadron, let type = try Self.type(hadron) {
+            guard type == .typeDirectory else { throw ManagerError("The managed Hadron data folder points elsewhere.") }
+            locksToTake.append(("smm-hadron/.hadron-prefix-lock", "Hadron"))
+            prefixRoots.append(hadron)
+        }
+        for (name, owner) in locksToTake {
             let fd = open(root.appendingPathComponent(name).path, O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o600)
-            guard fd >= 0 else { throw ManagerError("Could not open this game's NotProton lock.") }
+            guard fd >= 0 else { throw ManagerError("Could not open this game's \(owner) lock.") }
             locks.append(fd)
             var info = stat()
             guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, flock(fd, LOCK_EX | LOCK_NB) == 0 else {
-                throw ManagerError("NotProton is preparing or rebuilding this game. Wait for it to finish.")
+                throw ManagerError("\(owner) is preparing or rebuilding this game. Wait for it to finish.")
             }
         }
-        let prefix = root.appendingPathComponent("pfx")
-        if try has("pfx", in: root) {
+        for base in prefixRoots {
+            guard try has("pfx", in: base) else { continue }
+            let prefix = base.appendingPathComponent("pfx")
             let attrs = try files.attributesOfItem(atPath: prefix.path)
             guard let dev = attrs[.systemNumber] as? NSNumber, let ino = attrs[.systemFileNumber] as? NSNumber else {
                 throw ManagerError("Could not determine which Wine session owns the prefix.")
@@ -105,7 +114,7 @@ struct DefaultState {
     }
 
     func startFresh() throws -> URL {
-        try offline {
+        try offline(includeHadron: id == HoloCureSaves.appID) {
             guard try !files.contentsOfDirectory(atPath: root.path).contains(where: { $0.hasPrefix("pfx.replaced.") }) else {
                 throw ManagerError("NotProton has an interrupted rebuild for this game. Complete its prefix recovery first.")
             }
@@ -114,6 +123,7 @@ struct DefaultState {
             }
             let names = try Self.names.filter { try has($0, in: root) }
             guard !names.isEmpty else { throw ManagerError("There is no Default state to archive.") }
+            try HoloCureSaves(game: self).detachIfShared()
             try files.createDirectory(at: archiveRoot, withIntermediateDirectories: true)
             let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
             let folder = archiveRoot.appendingPathComponent("Default-\(stamp)-\(UUID().uuidString.prefix(8))")

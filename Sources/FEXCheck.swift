@@ -141,6 +141,7 @@ struct FEXCheck {
                 if !events.isEmpty { lines.append("\(label)/\(file)\n  " + events.joined(separator: "\n  ")) }
             }
         }
+        if game.id == HoloCureSaves.appID { lines += HoloCureSaves(game: game).report() }
         return lines.joined(separator: "\n")
     }
 

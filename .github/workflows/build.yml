@@ -42,7 +42,7 @@ jobs:
       - name: Exercise registration, recovery, package selection and prefixes
         run: |
           sh scripts/build-fex-runner.sh .build/fex-runner native
-          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,Prefixes,DefaultState,FEXCheck,FEXRegistry,FEXTool}.swift tests/{CoreChecks,DefaultStateChecks}.swift -o .build/core-checks
+          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,Prefixes,DefaultState,HoloCureSaves,FEXCheck,FEXRegistry,FEXTool}.swift tests/{CoreChecks,DefaultStateChecks,HoloCureSaveChecks}.swift -o .build/core-checks
           .build/core-checks
       - name: Build and verify the Apple Silicon app
         run: sh scripts/package.sh
