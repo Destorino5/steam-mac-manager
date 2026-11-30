@@ -130,7 +130,7 @@ final class Manager: ObservableObject {
     }
 
     func updateAvailable(_ engine: Engine) -> Bool {
-        let selected = engine == .hadron ? activeHadron?.components(separatedBy: "-").first : nil
+        let selected = engine == .hadron ? hadronBuilds.first?.version : nil
         guard let latest = releases[engine], let current = selected ?? installedVersion(engine) else { return false }
         return latest.version.compare(current, options: .numeric) == .orderedDescending
     }
@@ -382,43 +382,46 @@ struct ManagerWindow: View {
                 }
             }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
         }
-        GroupBox("CrossOver options supplied by NotProton") {
-            VStack(alignment: .leading, spacing: 4) {
-                if manager.tools.isEmpty {
-                    Text("Set up a supported, activated CrossOver copy in NotProton to add its variants.").foregroundStyle(.secondary)
-                } else {
-                    ForEach(Array(manager.tools.enumerated()), id: \.offset) { _, tool in Text(tool) }
-                }
-                ForEach(manager.fexBuilds) { build in
-                    Divider()
+        DisclosureGroup("Earlier managed Steam entries") {
+            GroupBox("CrossOver options supplied by NotProton") {
+                VStack(alignment: .leading, spacing: 4) {
+                    if manager.tools.isEmpty {
+                        Text("Set up a supported, activated CrossOver copy in NotProton to add its variants.").foregroundStyle(.secondary)
+                    } else {
+                        ForEach(Array(manager.tools.enumerated()), id: \.offset) { _, tool in Text(tool) }
+                    }
+                    ForEach(manager.fexBuilds) { build in
+                        Divider()
+                        HStack {
+                            Text(build.title).font(.callout)
+                            Spacer()
+                            let installed = manager.registeredFEX.contains(build.id)
+                            Button(installed ? "Refresh FEX Entry" : "Register FEX Entry") { manager.changeFEX(build, remove: false) }
+                                .disabled(manager.busy != nil || manager.host != .notProton)
+                            if installed { Button("Remove…") { removingFEX = build }.disabled(manager.busy != nil) }
+                        }
+                    }
+                    if !manager.fexBuilds.isEmpty {
+                        Text("This optional Steam entry checks Default’s translator settings before the installer and game start. Quit Steam to register it.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            GroupBox("Hadron") {
+                VStack(alignment: .leading, spacing: 9) {
+                    Text(manager.registration)
+                    Text("Registration gives Hadron an isolated prefix and tool-specific settings in Steam. Quit Steam before registering. First setup can download Hadron’s required Steam client files from Valve.")
+                        .foregroundStyle(.secondary)
                     HStack {
-                        Text(build.title).font(.callout)
-                        Spacer()
-                        let installed = manager.registeredFEX.contains(build.id)
-                        Button(installed ? "Refresh FEX Entry" : "Register FEX Entry") { manager.changeFEX(build, remove: false) }
-                            .disabled(manager.busy != nil || manager.host != .notProton)
-                        if installed { Button("Remove…") { removingFEX = build }.disabled(manager.busy != nil) }
+                        Button(manager.hasRegistration ? "Refresh Registration" : "Register Hadron") { manager.changeRegistration(remove: false) }
+                            .buttonStyle(.borderedProminent).disabled(manager.busy != nil || manager.host != .notProton || (installedVersion(.hadron) == nil && manager.activeHadron == nil))
+                        if manager.hasRegistration {
+                            Button("Remove Registration") { removing = true }.disabled(manager.busy != nil)
+                        }
                     }
-                }
-                if !manager.fexBuilds.isEmpty {
-                    Text("This optional Steam entry checks Default’s translator settings before the installer and game start. Quit Steam to register it.").font(.caption).foregroundStyle(.secondary)
-                }
-            }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
+                }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
-        GroupBox("Hadron") {
-            VStack(alignment: .leading, spacing: 9) {
-                Text(manager.registration)
-                Text("Registration gives Hadron an isolated prefix and tool-specific settings in Steam. Quit Steam before registering. First setup can download Hadron’s required Steam client files from Valve.")
-                    .foregroundStyle(.secondary)
-                HStack {
-                    Button(manager.hasRegistration ? "Refresh Registration" : "Register Hadron") { manager.changeRegistration(remove: false) }
-                        .buttonStyle(.borderedProminent).disabled(manager.busy != nil || manager.host != .notProton || (installedVersion(.hadron) == nil && manager.activeHadron == nil))
-                    if manager.hasRegistration {
-                        Button("Remove Registration") { removing = true }.disabled(manager.busy != nil)
-                    }
-                }
-            }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
-        }
+
     }
 
     @ViewBuilder private var catalog: some View {
@@ -437,8 +440,9 @@ struct ManagerWindow: View {
                         let latest = manager.releases[engine]?.version ?? "Unknown"
                         Text("Installed app  \(current)     Latest  \(latest)").font(.callout.monospacedDigit())
                         if engine == .hadron {
-                            Text("Legacy Hadron entry  \(manager.activeHadron ?? (manager.hasRegistration ? "Installed Hadron app" : "Not registered"))").font(.callout)
-                            if let previous = manager.previousHadron { Text("Rollback build  \(previous)").font(.callout) }
+                            if !manager.hadronBuilds.isEmpty {
+                                Text("Staged releases  " + manager.hadronBuilds.map(\.version).joined(separator: ", ")).font(.callout)
+                            }
                             if let error = manager.hadronStateError { Text(error).foregroundStyle(.secondary) }
                         }
                         if let error = manager.catalogErrors[engine] { Text(error).foregroundStyle(.secondary) }
@@ -451,15 +455,20 @@ struct ManagerWindow: View {
                                     Button("Hadron " + release.version) { manager.stageHadron(release) }
                                 }
                             }.disabled(manager.busy != nil || manager.hadronReleases.isEmpty)
-                            Menu("Set Legacy Hadron Build…") {
-                                ForEach(manager.hadronBuilds) { build in
-                                    Button(build.label) { manager.switchHadron(build.id, rollback: false) }
-                                        .disabled(manager.activeHadron == build.id)
+                            if manager.hasRegistration {
+                                DisclosureGroup("Legacy Hadron entry") {
+                                    Text(manager.activeHadron ?? "Installed Hadron app").font(.caption)
+                                    Menu("Set Legacy Hadron Build…") {
+                                        ForEach(manager.hadronBuilds) { build in
+                                            Button(build.label) { manager.switchHadron(build.id, rollback: false) }
+                                                .disabled(manager.activeHadron == build.id)
+                                        }
+                                    }.disabled(manager.busy != nil || manager.hadronBuilds.isEmpty || !manager.hasRegistration)
+                                    if let previous = manager.previousHadron {
+                                        Button("Roll Back to " + previous) { manager.switchHadron(previous, rollback: true) }
+                                            .disabled(manager.busy != nil || !manager.hasRegistration)
+                                    }
                                 }
-                            }.disabled(manager.busy != nil || manager.hadronBuilds.isEmpty || !manager.hasRegistration)
-                            if let previous = manager.previousHadron {
-                                Button("Roll Back to " + previous) { manager.switchHadron(previous, rollback: true) }
-                                    .disabled(manager.busy != nil || !manager.hasRegistration)
                             }
                         }.fixedSize()
                     } else {

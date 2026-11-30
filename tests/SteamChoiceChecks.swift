@@ -108,6 +108,10 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     try cross("fex-preview-" + fx, fx, "fex")
     try check(!files.fileExists(atPath: tools.appendingPathComponent("smm-proton-cx-fex-stable-latest").path), "stable FEX absent before deployment")
     try deploy("notproton-stable-fex", "27.1.0.5", "fex", "CrossOver 27.1 - FEX")
+    let diagnostic = "runner: build \(fx) (CrossOver 2026 11 11-ARM64 - Rosetta) at /private/example\n"
+    try write(diagnostic, gameB.appendingPathComponent("notproton-run.log"))
+    let report = FEXCheck(game: DefaultState(root: gameB), support: support).report()
+    try check(report.contains("CrossOver runner = \(fx) (CrossOver 2026 11 11-ARM64 - Rosetta)") && !report.contains("/private/example"), "report identifies the dispatched translator")
     let beforeSync = try Data(contentsOf: list)
     _ = try registration.sync {}
     try check(try Data(contentsOf: list) == beforeSync, "NotProton tool list untouched")
@@ -119,15 +123,17 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     // Loss of the exact pin must fail closed, while the surviving Latest keeps its own family.
     try files.removeItem(at: tools.appendingPathComponent("notproton-fex-41303/run"))
     try check(try launch("smm-proton-cx-fex-preview-" + fx, gameA).0 != 0, "missing pin cannot silently launch Rosetta or another FEX build")
+    _ = try registration.sync {}
+    try check(try launch("smm-proton-cx-fex-preview-" + fx, gameA).0 != 0, "unavailable pin keeps its Steam identity after sync")
     try cross("fex-preview-latest", newer, "fex")
     let foreign = tools.appendingPathComponent("another-authors-tool/note")
     try write("mine", foreign)
     let extra = panelDir.appendingPathComponent("personal")
     try write("keep", extra)
-    try check(rejects { _ = try registration.sync(remove: true) {} } && (try String(contentsOf: extra)) == "keep", "user-edited choice kept")
+    try check(rejects { _ = try registration.sync(remove: true) {} } && (try String(contentsOf: extra, encoding: .utf8)) == "keep", "user-edited choice kept")
     try files.removeItem(at: extra)
     _ = try registration.sync(remove: true) {}
-    try check(!registration.enabled && !files.fileExists(atPath: panelDir.path) && (try String(contentsOf: foreign)) == "mine", "scoped removal")
+    try check(!registration.enabled && !files.fileExists(atPath: panelDir.path) && (try String(contentsOf: foreign, encoding: .utf8)) == "mine", "scoped removal")
     try check(try Data(contentsOf: config.tool.appendingPathComponent("runtime-path")) == legacy, "legacy registration retained")
     try original.write(to: list)
     print("PASS nine Steam choices, native dispatch, per-game pins and Latest, independent Preview dates and stable numeric versions, future stable FEX, panel refresh, old registration and scoped removal")

@@ -129,8 +129,10 @@ struct SteamChoiceRegistration {
             guard state == nil || (state == .typeRegular && enabled) else { throw ManagerError("The Steam choices settings file is occupied.") }
             if !remove && config.host != .notProton { throw ManagerError("Set up NotProton as the Steam settings provider first.") }
             let choices = remove ? [] : try desired()
-            let ids = Set(choices.map(\.id))
-            let stale = try existing().filter { !ids.contains($0.lastPathComponent) }
+            // Steam can fall back to its default if a mapped manifest disappears.
+            // Keep previously registered IDs until explicit removal, even if the
+            // upstream is briefly unavailable or the pinned package was removed.
+            let stale = remove ? try existing() : []
             if choices.contains(where: { $0.engine == .hadron }) { try config.installPanel() }
             try requireSteamQuit()
             try publish(choices, retire: stale)

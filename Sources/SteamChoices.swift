@@ -1,7 +1,9 @@
+import CryptoKit
 import Darwin
 import Foundation
 
-enum SteamEngine: String, Codable { case hadron, fex, rosetta
+enum SteamEngine: String, Codable {
+    case hadron, fex, rosetta
     var label: String {
         switch self { case .hadron: return "Hadron"; case .fex: return "FEX"; case .rosetta: return "Rosetta" }
     }
@@ -23,7 +25,7 @@ struct CrossOverRelease {
         let fields = row.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
         guard fields.count == 4, fields[0].utf8.count < 64,
               fields[0].range(of: #"^notproton[A-Za-z0-9._-]*\z"#, options: .regularExpression) != nil,
-              fields[1].utf8.count <= 40,
+              fields[1].utf8.count <= 63,
               fields[1].range(of: #"^[0-9]+(?:\.[0-9]+)+(?:-fex)?\z"#, options: .regularExpression) != nil,
               let flavor = SteamEngine(rawValue: fields[2]), flavor != .hadron else { return nil }
         let name = fields[3] as NSString
@@ -94,7 +96,11 @@ struct SteamChoice: Codable, Equatable, Identifiable {
 
     var id: String {
         let family = engine == .hadron ? "hadron" : "cx-" + engine.rawValue + (preview ? "-preview" : "-stable")
-        return "smm-proton-" + family + "-" + (pin ?? "latest")
+        let prefix = "smm-proton-" + family + "-"
+        let suffix = pin ?? "latest"
+        if prefix.utf8.count + suffix.utf8.count < 64 { return prefix + suffix }
+        // NotProton reserves 64 bytes for an adopted name, including its terminator.
+        return prefix + SHA256.hash(data: Data(suffix.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
     }
     static func ownsName(_ name: String) -> Bool {
         name.hasPrefix("smm-proton-hadron-") || name.hasPrefix("smm-proton-cx-")
