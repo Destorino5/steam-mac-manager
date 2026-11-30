@@ -112,14 +112,27 @@ struct Integration {
         catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError { return nil }
     }
 
+    func panelData() throws -> Data? {
+        guard let type = try kind(plugin) else { return nil }
+        guard type == .typeRegular else { throw ManagerError("Another settings file occupies " + plugin.path) }
+        let data = try Data(contentsOf: plugin)
+        let current = try Data(contentsOf: pluginSource)
+        guard try data == current || Release.digest(plugin) == "sha256:a4c89d3da30a3ec875e2310b02d76cf16b58872c69151c937523510e66ccf599" else {
+            throw ManagerError("The installed Hadron settings file has been edited. Its contents were kept.")
+        }
+        return data
+    }
+
+    func installPanel() throws {
+        let previous = try panelData(), current = try Data(contentsOf: pluginSource)
+        guard previous != current else { return }
+        try files.createDirectory(at: plugin.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try current.write(to: plugin, options: previous == nil ? .withoutOverwriting : .atomic)
+    }
+
     func validateOwnedFiles() throws -> (tool: Bool, plugin: Bool) {
         let folder = try kind(tool)
-        let descriptor = try kind(plugin)
-        if let descriptor {
-            guard descriptor == .typeRegular, files.contentsEqual(atPath: plugin.path, andPath: pluginSource.path) else {
-                throw ManagerError("Another or edited settings file occupies \(plugin.path). It was left in place.")
-            }
-        }
+        let descriptor = try panelData()
         if let folder {
             guard folder == .typeDirectory,
                   Set(try files.contentsOfDirectory(atPath: tool.path)) == Set(Self.toolFiles + ["runtime-path"]) else {
@@ -127,8 +140,10 @@ struct Integration {
             }
             for name in Self.toolFiles {
                 let target = tool.appendingPathComponent(name)
-                guard try kind(target) == .typeRegular,
-                      files.contentsEqual(atPath: target.path, andPath: resources.appendingPathComponent("tool/" + name).path) else {
+                guard try kind(target) == .typeRegular else { throw ManagerError("An unfamiliar file occupies " + target.path) }
+                let same = files.contentsEqual(atPath: target.path, andPath: resources.appendingPathComponent("tool/" + name).path)
+                let knownRun = try !same && name == "run" && Release.digest(target) == "sha256:6615e657a5941489758ba18f3d45c8b566dd1c4fb3d98e6895554ccc030eeefd"
+                guard same || knownRun else {
                     throw ManagerError("The installed \(name) differs from this release. It was left in place.")
                 }
             }
@@ -173,7 +188,7 @@ struct Integration {
                 try location.write(to: stage.appendingPathComponent("runtime-path"))
                 try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stage.appendingPathComponent("run").path)
             }
-            if !present.plugin { try Data(contentsOf: pluginSource).write(to: plugin, options: .withoutOverwriting) }
+            try installPanel()
             do {
                 if present.tool {
                     if !keepSelected { try location.write(to: tool.appendingPathComponent("runtime-path"), options: .atomic) }
@@ -192,7 +207,8 @@ struct Integration {
         try locked {
             let present = try validateOwnedFiles()
             if present.tool { try files.removeItem(at: tool) }
-            if present.plugin { try files.removeItem(at: plugin) }
+            let choicesEnabled = (try? String(contentsOf: support.appendingPathComponent("Steam Mac Manager/per-game-tools"), encoding: .utf8)) == "1\n"
+            if present.plugin && !choicesEnabled { try files.removeItem(at: plugin) }
         }
     }
 

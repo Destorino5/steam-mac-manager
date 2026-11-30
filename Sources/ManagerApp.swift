@@ -19,6 +19,7 @@ private func requireSteamClosed() throws {
 
 @MainActor
 final class Manager: ObservableObject {
+    @Published var choicesEnabled = false
     @Published var host = SteamHost.absent
     @Published var tools: [String] = []
     @Published var fexBuilds = [FEXTool]()
@@ -44,8 +45,23 @@ final class Manager: ObservableObject {
     }
     var packages: URL { support.appendingPathComponent("Steam Mac Manager/Downloads") }
 
+    var steamChoices: SteamChoiceRegistration {
+        SteamChoiceRegistration(config: integration, binary: Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/FEXRunner"))
+    }
+
+    func syncSteamChoices(remove: Bool = false) {
+        let registration = steamChoices
+        activity(remove ? "Removing per-game Steam tools…" : "Syncing per-game Steam tools…") {
+            let count = try await Task.detached { try registration.sync(remove: remove, requireSteamQuit: requireSteamClosed) }.value
+            if remove { return "Per-game SMM choices removed." }
+            if count == 0 { return "No runnable builds yet. Stage Hadron in Runtimes or deploy CrossOver in NotProton, open Steam once for its runners, then quit Steam and sync." }
+            return "Synced \(count) compatibility choices. Open Steam and choose one under the game’s Properties → Compatibility."
+        }
+    }
+
     func refresh() {
         let config = integration
+        choicesEnabled = steamChoices.enabled
         host = config.host
         tools = config.launches
         let deployed = FEXTool.deployed(in: support)
@@ -121,7 +137,7 @@ final class Manager: ObservableObject {
 
     func download(_ engines: [Engine]) {
         let selected = engines.compactMap { e in releases[e].map { (e, $0) } }
-        let root = packages, versions = HadronVersions(config: integration)
+        let root = packages, versions = HadronVersions(config: integration), choices = steamChoices
         activity("Downloading and verifying packages…") {
             var completed = [URL](), failures = [String]()
             var staged: String?
@@ -130,7 +146,9 @@ final class Manager: ObservableObject {
                     let package = try await release.download(engine, into: root)
                     if engine == .hadron {
                         let build = try await Task.detached { try versions.stageImage(package, release: release, repairWhenIdle: requireSteamClosed) }.value
-                        staged = "Hadron \(build.label) is staged. Activate it in Runtimes after quitting Steam."
+                        staged = "Staged Hadron \(build.label)."
+                        try await Task.detached { try choices.afterHadronStage() }.value
+                        if choices.enabled { staged = "Staged Hadron \(build.label). Open the game’s Compatibility dropdown after restarting Steam." }
                     } else { completed.append(package) }
                 } catch { failures.append("\(engine.rawValue) — \(error.localizedDescription)") }
             }
@@ -141,11 +159,13 @@ final class Manager: ObservableObject {
     }
 
     func stageHadron(_ release: Release) {
-        let versions = HadronVersions(config: integration), root = packages
+        let versions = HadronVersions(config: integration), root = packages, choices = steamChoices
         activity("Staging Hadron \(release.version)…") {
             let image = try await release.download(.hadron, into: root)
             let build = try await Task.detached { try versions.stageImage(image, release: release, repairWhenIdle: requireSteamClosed) }.value
-            return "Staged Hadron \(build.label). Quit Steam when you are ready to activate it."
+            do { try await Task.detached { try choices.afterHadronStage() }.value }
+            catch { return "Hadron \(build.label) is staged. Sync Steam Compatibility Tools to publish its entry. " + error.localizedDescription }
+            return choices.enabled ? "Staged Hadron \(build.label). Restart Steam to see its pinned choice." : "Staged Hadron \(build.label). Use Sync Steam Compatibility Tools on Status to select it per game."
         }
     }
 
@@ -291,6 +311,7 @@ enum Pane: String, CaseIterable, Identifiable {
 
 struct ManagerWindow: View {
     @StateObject private var manager = Manager()
+    @State private var removingChoices = false
     @State private var pane: Pane? = .status
     @State private var removing = false
     @State private var removingFEX: FEXTool?
@@ -321,6 +342,9 @@ struct ManagerWindow: View {
         .alert("Steam Mac Manager", isPresented: Binding(get: { manager.message != nil }, set: { if !$0 { manager.message = nil } })) {
             Button("OK") { manager.message = nil }
         } message: { Text(manager.message ?? "") }
+        .confirmationDialog("Remove the per-game SMM choices from Steam?", isPresented: $removingChoices) {
+            Button("Remove Steam Choices", role: .destructive) { manager.syncSteamChoices(remove: true) }
+        } message: { Text("Select another tool in games using an SMM choice before quitting Steam. The downloaded runtimes and saves stay on disk.") }
         .confirmationDialog("Remove this managed CrossOver entry?", isPresented: Binding(get: { removingFEX != nil }, set: { if !$0 { removingFEX = nil } }), presenting: removingFEX) { build in
             Button("Remove FEX Entry", role: .destructive) { manager.changeFEX(build, remove: true) }
         } message: { _ in Text("First select another tool for games using this entry, then quit Steam.") }
@@ -345,6 +369,18 @@ struct ManagerWindow: View {
                     if !NSWorkspace.shared.open(appURL("NotProton")) { manager.message = "Install NotProton.app in Applications first." }
                 }.disabled(installedVersion(.notProton) == nil)
             }.padding(6)
+        }
+        GroupBox("Per-game Steam compatibility tools") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Choose a pinned build or Latest in each game’s Steam Properties → Compatibility. Sync with Steam closed after changing the CrossOver runners deployed by NotProton.")
+                HStack {
+                    Button("Sync Steam Compatibility Tools") { manager.syncSteamChoices() }
+                        .buttonStyle(.borderedProminent).disabled(manager.busy != nil || manager.host != .notProton)
+                    if manager.choicesEnabled {
+                        Button("Remove Choices…") { removingChoices = true }.disabled(manager.busy != nil)
+                    }
+                }
+            }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
         }
         GroupBox("CrossOver options supplied by NotProton") {
             VStack(alignment: .leading, spacing: 4) {
@@ -401,7 +437,7 @@ struct ManagerWindow: View {
                         let latest = manager.releases[engine]?.version ?? "Unknown"
                         Text("Installed app  \(current)     Latest  \(latest)").font(.callout.monospacedDigit())
                         if engine == .hadron {
-                            Text("Steam uses  \(manager.activeHadron ?? (manager.hasRegistration ? "Installed Hadron app" : "Not registered"))").font(.callout)
+                            Text("Legacy Hadron entry  \(manager.activeHadron ?? (manager.hasRegistration ? "Installed Hadron app" : "Not registered"))").font(.callout)
                             if let previous = manager.previousHadron { Text("Rollback build  \(previous)").font(.callout) }
                             if let error = manager.hadronStateError { Text(error).foregroundStyle(.secondary) }
                         }
@@ -415,7 +451,7 @@ struct ManagerWindow: View {
                                     Button("Hadron " + release.version) { manager.stageHadron(release) }
                                 }
                             }.disabled(manager.busy != nil || manager.hadronReleases.isEmpty)
-                            Menu("Activate Staged Build…") {
+                            Menu("Set Legacy Hadron Build…") {
                                 ForEach(manager.hadronBuilds) { build in
                                     Button(build.label) { manager.switchHadron(build.id, rollback: false) }
                                         .disabled(manager.activeHadron == build.id)

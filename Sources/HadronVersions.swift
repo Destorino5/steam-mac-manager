@@ -23,7 +23,7 @@ struct HadronVersions {
         let sealDigest: String
     }
 
-    private func receipt(in folder: URL) throws -> Receipt {
+    private static func receipt(in folder: URL) throws -> Receipt {
         let file = folder.appendingPathComponent("receipt.json")
         guard try DefaultState.type(file) == .typeRegular else { throw ManagerError("The staged Hadron receipt is missing.") }
         return try JSONDecoder().decode(Receipt.self, from: Data(contentsOf: file))
@@ -87,13 +87,37 @@ struct HadronVersions {
 
     func staged() throws -> [HadronBuild] {
         guard try directories(create: false) else { return [] }
+        return try Self.staged(in: builds)
+    }
+
+    static func staged(in builds: URL) throws -> [HadronBuild] {
+        guard try DefaultState.type(builds) == .typeDirectory else { return [] }
         let folders = try files.contentsOfDirectory(at: builds, includingPropertiesForKeys: nil)
         return folders.compactMap { folder -> HadronBuild? in
             let id = folder.lastPathComponent
             guard Self.validID(id), (try? DefaultState.type(folder)) == .typeDirectory,
-                  (try? receipt(in: folder).buildID) == id else { return nil }
+                  (try? Self.receipt(in: folder).buildID) == id else { return nil }
             return HadronBuild(version: String(id.prefix(while: { $0 != "-" })), id: id)
-        }.sorted { $0.id.compare($1.id, options: .numeric) == .orderedDescending }
+        }.sorted {
+            let order = $0.version.compare($1.version, options: .numeric)
+            return order == .orderedSame ? $0.id > $1.id : order == .orderedDescending
+        }
+    }
+
+    static func launchDirectory(in support: URL, pin: String?) throws -> URL {
+        let builds = support.appendingPathComponent("Steam Mac Manager/Hadron/Builds")
+        guard let build = try staged(in: builds).first(where: { pin == nil || $0.id == pin }) else {
+            throw ManagerError("The selected Hadron release is no longer staged. Stage it again in Runtimes.")
+        }
+        let dir = builds.appendingPathComponent(build.id)
+        let entry = dir.appendingPathComponent("scripts/steam-run")
+        let identity = dir.appendingPathComponent("Hadron.app/Contents/SharedSupport/runtime/BUILD-ID")
+        guard try DefaultState.type(entry) == .typeRegular, files.isExecutableFile(atPath: entry.path),
+              try Release.digest(entry) == Self.receipt(in: dir).entryDigest,
+              try String(contentsOf: identity, encoding: .utf8).trimmingCharacters(in: .newlines) == build.id else {
+            throw ManagerError("The staged Hadron release has changed. Stage its official package again.")
+        }
+        return dir
     }
 
     private func verified(_ folder: URL, id: String) throws -> HadronBuild {
@@ -103,7 +127,7 @@ struct HadronVersions {
         }
         let build = try info(app)
         let entry = folder.appendingPathComponent("scripts/steam-run")
-        let record = try receipt(in: folder)
+        let record = try Self.receipt(in: folder)
         guard build.id == id, try DefaultState.type(entry) == .typeRegular,
               files.isExecutableFile(atPath: entry.path),
               record.buildID == id, try Release.digest(entry) == record.entryDigest,
@@ -159,7 +183,7 @@ struct HadronVersions {
                 try withIdleRuntime {
                     try repairWhenIdle()
                     if (try? verified(destination, id: build.id)) != nil { return }
-                    guard try receipt(in: destination).buildID == build.id else {
+                    guard try Self.receipt(in: destination).buildID == build.id else {
                         throw ManagerError("An unfamiliar folder occupies the staged build location.")
                     }
                     let kept = builds.appendingPathComponent(".recovered-" + build.id + "-" + UUID().uuidString)

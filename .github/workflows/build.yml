@@ -1,10 +1,10 @@
 name: Build and test Mac manager
 on:
   push:
-    branches: [main, feature/notproton-hadron, feature/runtime-updates, 'release/**']
+    branches: [main, feature/notproton-hadron, feature/runtime-updates, feature/per-game-compatibility, 'release/**']
     tags: ['v*']
   pull_request:
-    branches: [main, feature/notproton-hadron]
+    branches: [main, feature/notproton-hadron, feature/runtime-updates]
   workflow_dispatch:
 permissions:
   contents: read
@@ -44,7 +44,7 @@ jobs:
           sh scripts/build-fex-runner.sh .build/fex-runner native
           xcrun clang -Wall -Wextra -Werror -O2 Helpers/HadronEntry.c -o .build/hadron-entry
           /usr/bin/codesign --force --sign - .build/hadron-entry
-          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,Prefixes,DefaultState,HoloCureSaves,FEXCheck,FEXRegistry,FEXTool,HadronDiskImage,HadronVersions}.swift tests/{CoreChecks,DefaultStateChecks,HoloCureSaveChecks,HadronVersionChecks}.swift -o .build/core-checks
+          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,Prefixes,DefaultState,HoloCureSaves,FEXCheck,FEXRegistry,FEXTool,SteamChoices,SteamChoiceRegistration,HadronDiskImage,HadronVersions}.swift tests/{CoreChecks,DefaultStateChecks,HoloCureSaveChecks,HadronVersionChecks}.swift -o .build/core-checks
           .build/core-checks
       - name: Build and verify the Apple Silicon app
         run: sh scripts/package.sh
@@ -81,7 +81,7 @@ jobs:
         run: |
           xcrun clang -Wall -Wextra -Werror -O2 Helpers/HadronEntry.c -o .build/hadron-entry
           /usr/bin/codesign --force --sign - .build/hadron-entry
-          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,Prefixes,DefaultState,HoloCureSaves,FEXCheck,FEXRegistry,FEXTool,HadronDiskImage,HadronVersions}.swift tests/{RealHadronImages,HadronInterruptedStage}.swift -o .build/official-images
+          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,Prefixes,DefaultState,HoloCureSaves,FEXCheck,FEXRegistry,FEXTool,SteamChoices,SteamChoiceRegistration,HadronDiskImage,HadronVersions}.swift tests/{RealHadronImages,HadronInterruptedStage}.swift -o .build/official-images
           .build/official-images
   prerelease:
     if: startsWith(github.ref, 'refs/tags/v') || (startsWith(github.ref, 'refs/heads/release/v') && github.event.created)

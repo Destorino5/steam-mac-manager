@@ -23,8 +23,13 @@ if [ "$1" = getcompatpath ]; then
     exit 0
 fi
 
-tool_dir=$(CDPATH='' cd "$(dirname "$0")" && pwd -P)
-IFS= read -r runtime < "$tool_dir/runtime-path" || fail "Register Hadron again from Steam Mac Manager."
+if [ "${0##*/}" = hadron-adapter ]; then
+    runtime=${SMM_SELECTED_HADRON:?Missing per-game Hadron build}
+    unset SMM_SELECTED_HADRON
+else
+    tool_dir=$(CDPATH='' cd "$(dirname "$0")" && pwd -P)
+    IFS= read -r runtime < "$tool_dir/runtime-path" || fail "Register Hadron again from Steam Mac Manager."
+fi
 [ -x "$runtime/scripts/steam-run" ] || fail "Hadron moved or is missing. Register its current location."
 # Hadron opens a prefix lock inside this directory before Wine has started.
 mkdir -p "$STEAM_COMPAT_DATA_PATH"

@@ -21,7 +21,7 @@ struct FEXCheck {
     private func stockFEXBuild(in folder: URL) -> String? {
         let record = textFile(folder.appendingPathComponent("notproton-build"), limit: 1024)?.components(separatedBy: .newlines) ?? []
         guard record.count >= 2, let build = record.first,
-              build.range(of: #"^[0-9]+(?:\.[0-9]+)+-fex$"#, options: .regularExpression) != nil,
+              build.range(of: #"^[0-9]+(?:\.[0-9]+)+(?:-fex)?$"#, options: .regularExpression) != nil,
               let table = textFile(support.appendingPathComponent("notproton/tools"), limit: 65536),
               table.split(separator: "\n").contains(where: { row in
                   let fields = row.split(separator: "\t", omittingEmptySubsequences: false)
@@ -76,6 +76,8 @@ struct FEXCheck {
             if line.hasPrefix("=== notproton run ") || line.hasPrefix("=== hadron steam-run ") {
                 let time = line.range(of: #"\b[0-9]{2}:[0-9]{2}:[0-9]{2}\b"#, options: .regularExpression).map { String(line[$0]) } ?? "time unknown"
                 events.append("launch \(time)")
+            } else if let match = line.range(of: #"^runner: build [0-9]+(?:\.[0-9]+)+(?:-fex)? \(CrossOver [A-Za-z0-9 ._-]+\) at "#, options: .regularExpression) {
+                events.append("CrossOver runner = " + String(line[match].dropFirst("runner: build ".count).dropLast(4)))
             } else if line.hasPrefix("=== smm-fex "), line.hasSuffix(" ===") {
                 let words = line.split(separator: " ")
                 if words.count == 5, ["run", "waitforexitandrun"].contains(String(words[2])),
