@@ -110,6 +110,7 @@ func image(_ fill: UInt8) -> Data {
         try checkDefaultRecovery(in: root)
         try checkHoloCureSaves(in: root)
         try checkHadronVersions(in: root)
+        try testValveLauncher(root.appendingPathComponent("valve-launcher"))
 
         for engine in Engine.allCases {
             let name = engine.package(version: "1.2.3")

@@ -99,7 +99,6 @@ func checkHadronVersions(in root: URL) throws {
     for _ in 0..<100 where !files.fileExists(atPath: managed.appendingPathComponent("held").path) { usleep(50000) }
     try check(files.fileExists(atPath: managed.appendingPathComponent("held").path), "registered Steam entry reached selected upstream B")
     _ = try versions.stageApp(third, version: "0.4.2")
-    try check(try HadronVersions.launchDirectory(in: config.support, pin: nil).lastPathComponent == "0.4.10-000000dd", "0.4.10 stays Latest after staging 0.4.2")
     try check(rejects { try versions.activate(a, rollback: true) {} }, "live game lock blocks rollback even if Steam is closed")
     try write("", managed.appendingPathComponent("continue"))
     process.waitUntilExit()
@@ -133,10 +132,14 @@ func checkHadronVersions(in root: URL) throws {
     try write("complete", temp); let hash = try Release.digest(temp)
     try Release.publishDownload(temp, to: cached, digest: hash)
     try check(try Release.digest(cached) == hash, "new verified download recovers a corrupted cache")
+    try files.moveItem(at: stagedC, to: base.appendingPathComponent("earlier-stage-C"))
     try checkSteamChoices(config: config, first: a, second: b) {
         let newer = base.appendingPathComponent("D/Hadron.app")
         try app(newer, version: "0.4.10", id: "0.4.10-000000dd")
-        return try versions.stageApp(newer, version: "0.4.10").id
+        let id = try versions.stageApp(newer, version: "0.4.10").id
+        _ = try versions.stageApp(third, version: "0.4.2")
+        try check(try HadronVersions.launchDirectory(in: config.support, pin: nil).lastPathComponent == "0.4.10-000000dd", "0.4.10 stays Latest after staging 0.4.2")
+        return id
     }
     print("PASS Hadron stage during play, legacy capture, real Steam entry dispatch, offline rollback, corrupt inputs and preserved Steam data")
 }

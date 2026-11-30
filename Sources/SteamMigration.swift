@@ -98,7 +98,7 @@ struct SteamMigration {
     // The rest of the KeyValues document, including quotes and comments, is byte-preserved.
     static func rewriteMappings(_ data: Data, _ replacements: [String: String]) throws -> Data {
         let bytes = Array(data)
-        var i = 0, stack = [String](), key: String?, changes = [(Range<Int>, [UInt8])]()
+        var i = bytes.starts(with: [0xef, 0xbb, 0xbf]) ? 3 : 0, stack = [String](), key: String?, changes = [(Range<Int>, [UInt8])]()
         func invalid() -> ManagerError { ManagerError("Steam’s config.vdf could not be parsed. Its contents were kept.") }
         while i < bytes.count {
             let c = bytes[i]

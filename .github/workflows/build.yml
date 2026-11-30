@@ -40,6 +40,8 @@ jobs:
           path: .build/alpha7
           sparse-checkout: Resources/adapter
           persist-credentials: false
+      - name: Obtain the signed Valve launcher for setup and restore checks
+        run: sh tests/valve-launcher.sh .build/Valve-Steam.app
       - name: Exercise registration, recovery, package selection and prefixes
         run: |
           np=.build/steam-provider-source

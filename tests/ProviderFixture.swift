@@ -26,3 +26,26 @@ func testSteamLauncher(_ config: Integration, prior: Bool = false, runner: Strin
         .write(to: config.steamApp.appendingPathComponent("Contents/Info.plist"), options: .atomic)
     try runProcess("/usr/bin/codesign", ["--force", "--sign", "-", config.steamApp.path])
 }
+
+// Exercise setup and restoration against a verified copy from Valve's installer.
+// No Steam login or live application is used on hosted runners.
+func testValveLauncher(_ root: URL) throws {
+    let disk = URL(fileURLWithPath: files.currentDirectoryPath)
+    let source = disk.appendingPathComponent(".build/Valve-Steam.app")
+    let config = Integration(support: root.appendingPathComponent("Application Support"),
+        resources: root.appendingPathComponent("resources"), steamApp: root.appendingPathComponent("Steam.app"),
+        notProtonApp: root.appendingPathComponent("absent NotProton.app"), hadronApp: root.appendingPathComponent("absent Hadron.app"))
+    try files.createDirectory(at: config.resources, withIntermediateDirectories: true)
+    try files.copyItem(at: disk.appendingPathComponent(".build/steam-provider"), to: SteamProvider(config: config).payload)
+    try runProcess("/usr/bin/ditto", [source.path, config.steamApp.path])
+    let provider = SteamProvider(config: config)
+    try provider.install {}
+    guard config.host == .manager else { throw ManagerError("Valve launcher failed to recognize SMM.") }
+    try provider.install {}
+    try provider.restore {}
+    guard config.host == .absent else { throw ManagerError("The clean launcher was not restored.") }
+    try runProcess("/usr/bin/codesign", ["--verify", "--strict", "-R",
+        #"anchor apple generic and identifier "com.valvesoftware.steam" and certificate leaf[subject.OU] = "MXGJJ98X76""#,
+        config.steamApp.path])
+    print("PASS installed, resynced and restored a Valve-signed Steam launcher without NotProton or CrossOver")
+}
