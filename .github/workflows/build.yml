@@ -57,12 +57,18 @@ jobs:
             releases/*.md
   official-images:
     if: github.event_name != 'pull_request'
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, xcode-27]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Record the test environment
+        run: sw_vers
       - name: Read the two official release manifests
         env:
           GH_TOKEN: ${{ github.token }}

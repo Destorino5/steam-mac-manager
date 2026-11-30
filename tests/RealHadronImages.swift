@@ -13,20 +13,20 @@ import Foundation
         let config = Integration(support: root, resources: resources, steamApp: steam, notProtonApp: np,
                                  hadronApp: root.appendingPathComponent("Hadron.app"))
         let versions = HadronVersions(config: config)
-        var staged = [HadronBuild]()
-        for version in ["0.4.0", "0.4.1"] {
+        var staged = [String: HadronBuild]()
+        for version in ["0.4.1", "0.4.0"] {
             let data = try Data(contentsOf: disk.appendingPathComponent(".build/hadron-\(version).json"))
             let release = try JSONDecoder().decode(Release.self, from: data)
             let asset = try release.package(for: .hadron)
             guard release.version == version else { throw ManagerError("Unexpected official tag.") }
             let image = try await release.download(.hadron, into: root.appendingPathComponent("Downloads"))
             let build = try versions.stageImage(image, release: release)
-            staged.append(build)
+            staged[version] = build
             print("PASS official Hadron \(build.id), disk image \(asset.digest ?? ""), verified staged app and Valve files")
         }
         guard try Set(versions.staged().map(\.version)) == ["0.4.0", "0.4.1"] else { throw ManagerError("Missing real release after staging.") }
         // Real staged applications, real manager registration and pointer; the Steam host is a fixture.
-        let first = staged[0].id, second = staged[1].id
+        guard let first = staged["0.4.0"]?.id, let second = staged["0.4.1"]?.id else { throw ManagerError("Missing build ID.") }
         let original = versions.builds.appendingPathComponent(first + "/Hadron.app")
         let registered = Integration(support: root, resources: resources, steamApp: steam, notProtonApp: np, hadronApp: original)
         let hook = original.appendingPathComponent("Contents/SharedSupport/runtime/steam/notproton.dylib")
