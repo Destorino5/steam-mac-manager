@@ -18,4 +18,4 @@ The managed Hadron tool creates a separate Windows prefix at `steamapps/compatda
 
 ## Releases and research
 
-Each version has its own [Mac acceptance checklist](releases/v0.1.0-alpha.1.md). Builds require a checklist matching `VERSION`. The CI job tests the launcher, NotProton's released settings parser, registration and prefix handling before producing an arm64 app. Long-form research and live test reports are retained on the [feature research branch](https://github.com/Destorino5/steam-mac-manager/tree/feature/research-notproton-hadron/research). Use the release tag to reproduce a testing build.
+Each version has its own [Mac acceptance checklist](releases/v0.1.0-alpha.2.md). Builds require a checklist matching `VERSION`. The CI job tests the launcher, NotProton's released settings parser, registration and prefix handling before producing an arm64 app. Long-form research and live test reports are retained on the [feature research branch](https://github.com/Destorino5/steam-mac-manager/tree/feature/research-notproton-hadron/research). Use the release tag to reproduce a testing build.
