@@ -48,7 +48,7 @@ jobs:
           python3 "$np/dylib/embed_script.py" "$np/dylib/feats/compat_run.sh" .build/compat_run.h RUN_SCRIPT
           xcrun clang -std=c17 -I"$np" -I"$np/dylib" -I.build tests/steam-tool-inventory.c -o .build/steam-tool-inventory
           sh scripts/build-fex-runner.sh .build/fex-runner native
-          xcrun clang -Wall -Wextra -Werror -O2 Helpers/HadronEntry.c -o .build/hadron-entry
+          xcrun clang -Wall -Wextra -Werror -O2 Helpers/HadronEntry.c Helpers/ManagedChild.c -o .build/hadron-entry
           /usr/bin/codesign --force --sign - .build/hadron-entry
           xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,NotProtonComponents,BridgeplayBuild,Prefixes,DefaultState,HoloCureSaves,FEXCheck,FEXRegistry,FEXTool,SteamProvider,PrivateCrossOver,SteamMigration,SteamChoices,SteamChoiceRegistration,HadronDiskImage,HadronVersions}.swift tests/{ProviderFixture,LegacyFixture,CoreChecks,NotProtonUpdateChecks,DefaultStateChecks,HoloCureSaveChecks,HadronVersionChecks,SteamChoiceChecks}.swift -o .build/core-checks
           .build/core-checks
@@ -98,7 +98,7 @@ jobs:
       - name: Stage and switch the official Hadron DMGs
         run: |
           sh scripts/build-fex-runner.sh .build/fex-runner native
-          xcrun clang -Wall -Wextra -Werror -O2 Helpers/HadronEntry.c -o .build/hadron-entry
+          xcrun clang -Wall -Wextra -Werror -O2 Helpers/HadronEntry.c Helpers/ManagedChild.c -o .build/hadron-entry
           /usr/bin/codesign --force --sign - .build/hadron-entry
           xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,NotProtonComponents,BridgeplayBuild,Prefixes,DefaultState,HoloCureSaves,FEXCheck,FEXRegistry,FEXTool,SteamProvider,PrivateCrossOver,SteamMigration,SteamChoices,SteamChoiceRegistration,HadronDiskImage,HadronVersions}.swift tests/{ProviderFixture,RealHadronImages,HadronInterruptedStage}.swift -o .build/official-images
           .build/official-images

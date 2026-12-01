@@ -31,7 +31,7 @@ adapter="$app/Contents/Resources/adapter/steam-provider"
 prefix_patch="$PWD/Provider/crossover-prefix.patch"
 (cd "$adapter" && patch -s -p1 < "$prefix_patch")
 cp Provider/crossover-prefix.patch Provider/NOTICE.md "$adapter/"
-xcrun clang -arch arm64 -mmacosx-version-min=14.0 -O2 -Wall -Wextra -Werror Helpers/HadronEntry.c -o "$app/Contents/Resources/adapter/hadron-entry"
+xcrun clang -arch arm64 -mmacosx-version-min=14.0 -O2 -Wall -Wextra -Werror Helpers/HadronEntry.c Helpers/ManagedChild.c -o "$app/Contents/Resources/adapter/hadron-entry"
 /usr/bin/codesign --force --sign - "$app/Contents/Resources/adapter/hadron-entry"
 /usr/bin/codesign --verify --strict "$app/Contents/Resources/adapter/hadron-entry"
 cat > "$app/Contents/Info.plist" <<PLIST
