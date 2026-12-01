@@ -9,9 +9,21 @@ struct GamePrefix: Identifiable {
     var archivePhase: DefaultState.Phase? = nil
     var id: String { url.path }
     var saveFamily: SaveFamily? { archivePhase == nil ? family : nil }
-    var isBridgeplayArchive: Bool { family == .bridgeplay && archivePhase == .archived }
+    var isManagedArchive: Bool { family != .crossover && archivePhase == .archived }
+    private static func archiveDate(_ name: String) -> Date? {
+        let parts = name.split(separator: "_", maxSplits: 1)
+        guard parts.count == 2, UUID(uuidString: String(parts[1])) != nil else { return nil }
+        return ISO8601DateFormatter().date(from: String(parts[0]).replacingOccurrences(of: ".", with: ":"))
+    }
+    private static func isArchiveName(_ name: String) -> Bool {
+        // Bridgeplay archives created before alpha.18 used the UUID alone.
+        UUID(uuidString: name) != nil || archiveDate(name) != nil
+    }
     var label: String {
         let name = family == .crossover ? "Crossover" : family.title
+        if isManagedArchive, let date = Self.archiveDate(url.lastPathComponent) {
+            return "Archived " + name + " · " + date.formatted(date: .abbreviated, time: .standard)
+        }
         if archivePhase != nil { return "Archived " + name }
         return family == .crossover ? name : name + " (managed)"
     }
@@ -48,12 +60,15 @@ struct GamePrefix: Identifiable {
                 guard hasPrefix || hasState else { return nil }
                 return GamePrefix(appID: appID, family: family, url: url, state: state)
             }
-            let bpArchives = dir.appendingPathComponent("smm-bridgeplay-archives")
-            if (try? DefaultState.type(bpArchives)) == .typeDirectory {
-                let stored = (try? files.contentsOfDirectory(at: bpArchives, includingPropertiesForKeys: nil)) ?? []
-                for archive in stored.sorted(by: { $0.path < $1.path }) where UUID(uuidString: archive.lastPathComponent) != nil {
-                    if (try? DefaultState.type(archive)) == .typeDirectory {
-                        entries.append(GamePrefix(appID: appID, family: .bridgeplay, url: archive, state: state, archivePhase: .archived))
+            for family in SaveFamily.allCases where family != .crossover {
+                let folder = managedArchives(family, in: state.root)
+                guard (try? DefaultState.type(dir)) == .typeDirectory,
+                      (try? DefaultState.type(folder)) == .typeDirectory else { continue }
+                let stored = (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+                for archive in stored.sorted(by: { $0.lastPathComponent > $1.lastPathComponent }) where isArchiveName(archive.lastPathComponent) {
+                    if (try? DefaultState.type(archive)) == .typeDirectory,
+                       (try? DefaultState.type(archive.appendingPathComponent("pfx"))) == .typeDirectory {
+                        entries.append(GamePrefix(appID: appID, family: family, url: archive, state: state, archivePhase: .archived))
                     }
                 }
             }
@@ -64,57 +79,71 @@ struct GamePrefix: Identifiable {
         }
     }
 
-    private func withBridgeplayOffline<T>(_ action: () throws -> T) throws -> T {
-        let parent = url.deletingLastPathComponent()
-        guard try DefaultState.type(state.root) == .typeDirectory, try DefaultState.type(parent) == .typeDirectory,
-              try DefaultState.type(url) == .typeDirectory, parent.lastPathComponent == "smm-bridgeplay" else { throw ManagerError("The Bridgeplay prefix moved or points elsewhere.") }
-        let fd = open(parent.appendingPathComponent(".notproton-prefix.lock").path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
-        guard fd >= 0 else { throw ManagerError("Could not open the Bridgeplay prefix lock.") }
+    private static func managedArchives(_ family: SaveFamily, in root: URL) -> URL {
+        root.appendingPathComponent("smm-" + family.rawValue + "-archives")
+    }
+
+    private func withManagedOffline<T>(_ action: () throws -> T) throws -> T {
+        let data = url.deletingLastPathComponent()
+        guard saveFamily != nil, family != .crossover,
+              url.standardizedFileURL.path == family.prefix(state.root).standardizedFileURL.path,
+              try DefaultState.type(state.root) == .typeDirectory, try DefaultState.type(data) == .typeDirectory,
+              try DefaultState.type(url) == .typeDirectory else { throw ManagerError("The " + family.title + " prefix moved or points elsewhere.") }
+
+        // Old HoloCure installations may link Hadron directly to a CrossOver save.
+        if family == .hadron, appID == HoloCureSaves.appID, try HoloCureSaves(game: state).isShared() {
+            return try state.offline(includeHadron: true, action)
+        }
+        let fd: Int32
+        switch family {
+        case .hadron: fd = try DefaultState.lock(data.appendingPathComponent(".hadron-prefix-lock"), owner: family.title)
+        case .protium: fd = try ProtiumVersions.lockPrefix(data)
+        case .bridgeplay: fd = try DefaultState.lock(data.appendingPathComponent(".notproton-prefix.lock"), owner: family.title)
+        case .crossover: throw ManagerError("Use Crossover game recovery for this prefix.")
+        }
         defer { close(fd) }
-        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw ManagerError("Quit the Bridgeplay game before changing this prefix.") }
         try DefaultState.requireIdleWine(url)
         return try action()
     }
 
-    func archiveBridgeplay() throws {
-        try withBridgeplayOffline {
-            let archives = state.root.appendingPathComponent("smm-bridgeplay-archives")
-            if let type = try DefaultState.type(archives) {
-                guard type == .typeDirectory else { throw ManagerError("The Bridgeplay archive folder is occupied.") }
-            } else { try files.createDirectory(at: archives, withIntermediateDirectories: false) }
-            // One exclusive rename keeps the Wine prefix, sidecars and local saves together.
-            try DefaultState.move(url.deletingLastPathComponent(), to: archives.appendingPathComponent(UUID().uuidString))
+    func changeManagedArchive(using sharing: LocalGameSaves) throws {
+        guard family != .crossover, appID == state.id, sharing.game.root.standardizedFileURL.path == state.root.standardizedFileURL.path else { throw ManagerError("Select a managed game prefix.") }
+        let archives = Self.managedArchives(family, in: state.root)
+        let live = family.prefix(state.root).deletingLastPathComponent()
+        try sharing.locked {
+            if isManagedArchive {
+                guard url.deletingLastPathComponent().standardizedFileURL.path == archives.standardizedFileURL.path,
+                      Self.isArchiveName(url.lastPathComponent), try DefaultState.type(archives) == .typeDirectory,
+                      try DefaultState.type(url) == .typeDirectory, try DefaultState.type(url.appendingPathComponent("pfx")) == .typeDirectory else {
+                    throw ManagerError("Unrecognised " + family.title + " archive.")
+                }
+                guard try DefaultState.type(live) == nil else { throw ManagerError("Archive the current " + family.title + " prefix first, then restore this one.") }
+                try sharing.prepareForPrefixMove(family, archiving: false)
+                try DefaultState.move(url, to: live)
+            } else {
+                try withManagedOffline {
+                    if let type = try DefaultState.type(archives) {
+                        guard type == .typeDirectory else { throw ManagerError("The " + family.title + " archive folder is occupied.") }
+                    } else { try files.createDirectory(at: archives, withIntermediateDirectories: false) }
+                    if family == .hadron, appID == HoloCureSaves.appID {
+                        try HoloCureSaves(game: state).detachIfShared()
+                    }
+                    try sharing.prepareForPrefixMove(family, archiving: true)
+                    let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: ".")
+                    // Move all runtime state and local saves in one same-volume, no-overwrite rename.
+                    try DefaultState.move(live, to: archives.appendingPathComponent(stamp + "_" + UUID().uuidString))
+                }
+            }
         }
-    }
-
-    func restoreBridgeplay() throws {
-        let archives = state.root.appendingPathComponent("smm-bridgeplay-archives")
-        guard isBridgeplayArchive, url.deletingLastPathComponent().standardizedFileURL.path == archives.standardizedFileURL.path,
-              try DefaultState.type(state.root) == .typeDirectory, try DefaultState.type(archives) == .typeDirectory,
-              try DefaultState.type(url) == .typeDirectory, UUID(uuidString: url.lastPathComponent) != nil else { throw ManagerError("Unrecognised Bridgeplay archive.") }
-        let target = state.root.appendingPathComponent("smm-bridgeplay")
-        guard try DefaultState.type(target) == nil else { throw ManagerError("Archive the current Bridgeplay prefix first, then restore this one.") }
-        try DefaultState.move(url, to: target)
     }
 
     func backup(to folder: URL) throws -> URL {
-        if saveFamily == .protium {
-            let data = url.deletingLastPathComponent()
-            guard try DefaultState.type(data) == .typeDirectory, try DefaultState.type(url) == .typeDirectory else {
-                throw ManagerError("The managed Protium prefix moved or points elsewhere.")
-            }
-            let fd = try ProtiumVersions.lockPrefix(data)
-            defer { close(fd) }
-            try DefaultState.requireIdleWine(url)
-            return try copyPrefix(to: folder, materialiseSave: false)
+        if let live = saveFamily, live != .crossover {
+            return try withManagedOffline { try copyPrefix(to: folder, materialiseSave: live == .hadron && appID == HoloCureSaves.appID) }
         }
-        if saveFamily == .bridgeplay { return try withBridgeplayOffline { try copyPrefix(to: folder, materialiseSave: false) } }
         if appID == HoloCureSaves.appID, archivePhase == nil {
             return try state.offline(includeHadron: true) {
-                let parent = folder.resolvingSymlinksInPath().standardizedFileURL.path
-                let live = state.root.resolvingSymlinksInPath().standardizedFileURL.path
-                guard parent != live, !parent.hasPrefix(live + "/") else { throw ManagerError("Choose a backup folder outside both HoloCure prefixes.") }
-                return try copyPrefix(to: folder, materialiseSave: saveFamily == .hadron)
+                return try copyPrefix(to: folder, materialiseSave: false)
             }
         }
         return try copyPrefix(to: folder, materialiseSave: false)
@@ -123,7 +152,8 @@ struct GamePrefix: Identifiable {
     private func copyPrefix(to folder: URL, materialiseSave: Bool) throws -> URL {
         let source = url.resolvingSymlinksInPath().standardizedFileURL
         let parent = folder.resolvingSymlinksInPath().standardizedFileURL
-        guard parent.path != source.path, !parent.path.hasPrefix(source.path + "/") else {
+        let excluded = appID == HoloCureSaves.appID && (saveFamily == .hadron || saveFamily == .crossover) ? state.root.resolvingSymlinksInPath().standardizedFileURL : source
+        guard parent.path != excluded.path, !parent.path.hasPrefix(excluded.path + "/") else {
             throw ManagerError("Choose a backup folder outside the prefix.")
         }
         let name = "\(appID)-\(family.rawValue)-" + UUID().uuidString

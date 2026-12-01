@@ -17,14 +17,7 @@ struct ProtiumVersions {
     }
 
     static func lockPrefix(_ data: URL) throws -> Int32 {
-        let fd = open(data.appendingPathComponent(".smm-protium.lock").path, O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw ManagerError("Could not open the Protium prefix lock.") }
-        var info = stat()
-        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, flock(fd, LOCK_EX | LOCK_NB) == 0 else {
-            close(fd)
-            throw ManagerError("Protium is already using this game's prefix.")
-        }
-        return fd
+        try DefaultState.lock(data.appendingPathComponent(".smm-protium.lock"), owner: "Protium")
     }
 
     static func valid(_ version: String) -> Bool {

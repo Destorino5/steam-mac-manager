@@ -16,7 +16,7 @@ sources=()
 for source in Sources/*.swift; do
     if [[ "$source" != Sources/ManagerApp.swift ]]; then sources+=("$source"); fi
 done
-echo "Checking save handover in temporary test prefixes…"
+echo "Checking save handover and archive recovery in temporary test prefixes…"
 xcrun swiftc -D SMM_CHECK_LOCAL_SAVES -swift-version 5 -parse-as-library "${sources[@]}" \
     tests/{CoreChecks,HoloCureSaveChecks,LocalSaveChecks}.swift -o "$work/check-local-saves"
 "$work/check-local-saves"

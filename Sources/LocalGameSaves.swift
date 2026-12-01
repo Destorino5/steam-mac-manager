@@ -396,6 +396,21 @@ struct LocalGameSaves {
         }
     }
 
+    // Called under the game lock just before an archive or restore. A differently aged
+    // prefix must not appear to have advanced since the last launch of this family.
+    func prepareForPrefixMove(_ family: SaveFamily, archiving: Bool) throws {
+        var record = try read()
+        if record.pending?.family == family { try replay(&record) }
+        guard record.last == family || record.seen[family.rawValue] != nil else { return }
+        if record.last == family {
+            let sharing = record.mode == .on || (record.mode == .automatic && Self.automatic(in: support))
+            if archiving && sharing { try refreshLast(&record, rules: patterns(record)) }
+            record.last = nil
+        }
+        record.seen.removeValue(forKey: family.rawValue)
+        try save(record)
+    }
+
     private func collect(_ r: Record) throws {
         guard r.pending == nil, try DefaultState.type(objects) == .typeDirectory else { return }
         let keep = Set((r.current ?? [:]).values)

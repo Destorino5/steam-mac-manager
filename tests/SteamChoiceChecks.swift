@@ -185,13 +185,14 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     guard let bpPrefix = allPrefixes.first(where: { $0.appID == gameB.lastPathComponent && $0.label == "Bridgeplay (managed)" }) else { throw ManagerError("Missing Bridgeplay prefix") }
     let backup = try bpPrefix.backup(to: bpStore)
     try check(try String(contentsOf: backup.appendingPathComponent("checkpoint"), encoding: .utf8) == "checkpoint", "independent Bridgeplay backup")
-    try bpPrefix.archiveBridgeplay()
+    let bpSaves = LocalGameSaves(game: bpPrefix.state, support: support)
+    try bpPrefix.changeManagedArchive(using: bpSaves)
     let bpLibrary = gameB.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    guard let archived = GamePrefix.list(in: bpLibrary).first(where: { $0.isBridgeplayArchive }) else { throw ManagerError("Missing Bridgeplay archive") }
+    guard let archived = GamePrefix.list(in: bpLibrary).first(where: { $0.family == .bridgeplay && $0.isManagedArchive }) else { throw ManagerError("Missing Bridgeplay archive") }
     try write("new data", managed.appendingPathComponent("pfx/new"))
-    try check(rejects { try archived.restoreBridgeplay() }, "existing Bridgeplay prefix kept on restore")
+    try check(rejects { try archived.changeManagedArchive(using: bpSaves) }, "existing Bridgeplay prefix kept on restore")
     try files.removeItem(at: managed)
-    try archived.restoreBridgeplay()
+    try archived.changeManagedArchive(using: bpSaves)
     try check(try String(contentsOf: managed.appendingPathComponent("pfx/checkpoint"), encoding: .utf8) == "checkpoint", "archived Bridgeplay save restored")
     for build in BridgeplayBuild.allCases {
         let archive = build.folder(in: bpStore, archived: true)

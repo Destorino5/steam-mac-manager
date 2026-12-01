@@ -81,13 +81,7 @@ struct DefaultState {
             prefixRoots.append(hadron)
         }
         for (name, owner) in locksToTake {
-            let fd = open(root.appendingPathComponent(name).path, O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o600)
-            guard fd >= 0 else { throw ManagerError("Could not open this game's \(owner) lock.") }
-            locks.append(fd)
-            var info = stat()
-            guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, flock(fd, LOCK_EX | LOCK_NB) == 0 else {
-                throw ManagerError("\(owner) is preparing or rebuilding this game. Wait for it to finish.")
-            }
+            locks.append(try Self.lock(root.appendingPathComponent(name), owner: owner))
         }
         for base in prefixRoots {
             guard try has("pfx", in: base) else { continue }
@@ -95,6 +89,17 @@ struct DefaultState {
             try Self.requireIdleWine(prefix)
         }
         return try action()
+    }
+
+    static func lock(_ file: URL, owner: String) throws -> Int32 {
+        let fd = open(file.path, O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw ManagerError("Could not open this game's " + owner + " lock.") }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+            close(fd)
+            throw ManagerError(owner + " is using this game's prefix. Quit the game and wait for setup to finish.")
+        }
+        return fd
     }
 
     static func requireIdleWine(_ prefix: URL) throws {

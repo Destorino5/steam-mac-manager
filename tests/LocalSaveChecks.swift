@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 func checkLocalSaveSharing(in root: URL) throws {
@@ -25,6 +26,75 @@ func checkLocalSaveSharing(in root: URL) throws {
         }, play: { try body(); return 0 })
         try check(status == 0, "game returned successfully")
     }
+
+    // Keep this in the build kit checks as well as CI. Every file is under a temporary Steam library.
+    for (family, lockName) in [(SaveFamily.hadron, ".hadron-prefix-lock"), (.protium, ".smm-protium.lock"), (.bridgeplay, ".notproton-prefix.lock")] {
+        let sample = make("archive-" + family.rawValue)
+        let state = sample.game, prefix = family.prefix(state.root), data = prefix.deletingLastPathComponent()
+        let library = state.root.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let row = GamePrefix(appID: state.id, family: family, url: prefix, state: state)
+        try launch(sample, family) { try write("shared before closing", progress(sample, family)) }
+        try write("arrived offline", progress(sample, family))
+        try write("runtime state", data.appendingPathComponent("outside-pfx.log"))
+        try write("another prefix", state.root.appendingPathComponent("pfx/untouched"))
+        let busyLock = try DefaultState.lock(data.appendingPathComponent(lockName), owner: family.title)
+        let refusedWhileBusy = rejects { try row.changeManagedArchive(using: sample) }
+        close(busyLock)
+        try check(refusedWhileBusy && (try read(data.appendingPathComponent("outside-pfx.log"))) == "runtime state", "runtime lock prevents partial archive")
+        try sample.locked { try check(rejects { try row.changeManagedArchive(using: sample) }, "active save handover prevents archive") }
+        try row.changeManagedArchive(using: sample)
+        guard let first = GamePrefix.list(in: library).first(where: { $0.family == family && $0.isManagedArchive }) else { throw ManagerError("Missing managed archive") }
+        try check(try DefaultState.type(data) == nil && read(first.url.appendingPathComponent("outside-pfx.log")) == "runtime state"
+                  && read(state.root.appendingPathComponent("pfx/untouched")) == "another prefix", "archive moves sidecars and retains siblings")
+        let archivedSave = first.url.appendingPathComponent("pfx/drive_c/users/steamuser/AppData/Local/HoloCure/save_n.dat")
+        try check(try read(archivedSave) == "arrived offline", "archive retains actual local save")
+        try launch(sample, family) {
+            try check(try read(progress(sample, family)) == "arrived offline", "fresh prefix receives the last offline shared save")
+            try write("advanced in fresh prefix", progress(sample, family))
+        }
+        try check(rejects { try first.changeManagedArchive(using: sample) }, "restore refuses an occupied live directory")
+        try row.changeManagedArchive(using: sample)
+        try check(GamePrefix.list(in: library).filter { $0.family == family && $0.isManagedArchive }.count == 2, "both archives discoverable after restart")
+        try first.changeManagedArchive(using: sample)
+        try check(try read(progress(sample, family)) == "arrived offline" && read(data.appendingPathComponent("outside-pfx.log")) == "runtime state", "selected archive is restored intact")
+        try launch(sample, family) {
+            try check(try read(progress(sample, family)) == "advanced in fresh prefix", "restoring older local files preserves newer shared checkpoint")
+        }
+        try sample.setSharing(from: family, enabled: false)
+        try write("private checkpoint", progress(sample, family))
+        try row.changeManagedArchive(using: sample)
+        let copies = GamePrefix.list(in: library).filter { $0.family == family && $0.isManagedArchive }
+        guard let privateCopy = try copies.first(where: { try DefaultState.type($0.url.appendingPathComponent("outside-pfx.log")) == .typeRegular }) else {
+            throw ManagerError("Missing opted-out archive")
+        }
+        try privateCopy.changeManagedArchive(using: sample)
+        try launch(sample, family) { try check(try read(progress(sample, family)) == "private checkpoint", "opted-out restore retains private save") }
+        if family == .bridgeplay, let earlier = copies.first(where: { $0.url != privateCopy.url }) {
+            let uuidOnly = earlier.url.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+            try DefaultState.move(earlier.url, to: uuidOnly)
+            try check(GamePrefix.list(in: library).contains(where: { $0.url.path == uuidOnly.path && $0.isManagedArchive }), "pre-alpha.18 Bridgeplay archives are discoverable")
+        }
+        let alias = data.deletingLastPathComponent().appendingPathComponent("smm-" + family.rawValue + "-archives")
+        let kept = alias.deletingLastPathComponent().appendingPathComponent("kept archives")
+        try DefaultState.move(alias, to: kept)
+        try files.createSymbolicLink(at: alias, withDestinationURL: kept)
+        try check(rejects { try row.changeManagedArchive(using: sample) }, "archive destination cannot be a symlink")
+    }
+
+    let linkedArchive = make("legacy-archive")
+    try write("legacy linked save", progress(linkedArchive, .crossover))
+    try write("", SaveFamily.hadron.prefix(linkedArchive.game.root).appendingPathComponent(".hadron-prefix-ready"))
+    try files.createDirectory(at: user(linkedArchive, .hadron).appendingPathComponent("AppData"), withIntermediateDirectories: true)
+    _ = try HoloCureSaves(game: linkedArchive.game).enable()
+    let linkedRow = GamePrefix(appID: linkedArchive.game.id, family: .hadron, url: SaveFamily.hadron.prefix(linkedArchive.game.root), state: linkedArchive.game)
+    try linkedRow.changeManagedArchive(using: linkedArchive)
+    let linkedLibrary = linkedArchive.game.root.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    guard let detached = GamePrefix.list(in: linkedLibrary).first(where: { $0.family == .hadron && $0.isManagedArchive }) else { throw ManagerError("Missing legacy Hadron archive") }
+    try write("new CrossOver save", progress(linkedArchive, .crossover))
+    try detached.changeManagedArchive(using: linkedArchive)
+    try check(try !HoloCureSaves(game: linkedArchive.game).isShared() && read(progress(linkedArchive, .hadron)) == "legacy linked save", "legacy Hadron archive is self-contained")
+
+    print("PASS managed archive, fresh launch, busy and occupied refusal, restore, sharing and legacy archives")
 
     let untouched = make("unplayed")
     try check(try untouched.previousSaves().isEmpty && DefaultState.type(untouched.game.root) == nil, "opening empty history creates no folders")

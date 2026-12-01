@@ -290,17 +290,14 @@ final class Manager: ObservableObject {
 
     func requireSteamQuit() throws { try requireSteamClosed() }
 
-    func changeBridgeplayPrefix(_ prefix: GamePrefix) {
+    func changeManagedPrefix(_ prefix: GamePrefix) {
+        let tool = prefix.family.title
         let sharing = LocalGameSaves(game: prefix.state, support: support)
-        activity(prefix.isBridgeplayArchive ? "Restoring the Bridgeplay prefix…" : "Archiving the Bridgeplay prefix…") {
+        activity(prefix.isManagedArchive ? "Restoring the " + tool + " prefix…" : "Archiving the " + tool + " prefix…") {
             try requireSteamClosed()
-            try await Task.detached {
-                try sharing.locked {
-                    if prefix.isBridgeplayArchive { try prefix.restoreBridgeplay() } else { try prefix.archiveBridgeplay() }
-                }
-            }.value
-            return prefix.isBridgeplayArchive ? "Bridgeplay will use the restored prefix on its next launch." :
-                "The previous Bridgeplay prefix is available under Archived Bridgeplay. The next launch creates a fresh prefix."
+            try await Task.detached { try prefix.changeManagedArchive(using: sharing) }.value
+            return prefix.isManagedArchive ? tool + " will use the restored prefix on its next launch." :
+                "The previous prefix is available under Archived " + tool + ". The next launch creates a fresh prefix."
         }
     }
 
@@ -420,7 +417,7 @@ enum Pane: String, CaseIterable, Identifiable {
 }
 
 struct ManagerWindow: View {
-    @State private var bridgeplayPrefix: GamePrefix?
+    @State private var managedPrefix: GamePrefix?
     @State private var historyFor: GamePrefix?
     @StateObject private var manager = Manager()
     @State private var removingChoices = false
@@ -456,11 +453,16 @@ struct ManagerWindow: View {
         .sheet(item: $historyFor) { prefix in
             PreviousSavesView(sharing: LocalGameSaves(game: prefix.state, support: manager.support))
         }
-        .confirmationDialog(bridgeplayPrefix?.isBridgeplayArchive == true ? "Restore this Bridgeplay prefix?" : "Archive this Bridgeplay prefix and start fresh?",
-                            isPresented: Binding(get: { bridgeplayPrefix != nil }, set: { if !$0 { bridgeplayPrefix = nil } }),
-                            presenting: bridgeplayPrefix) { prefix in
-            Button(prefix.isBridgeplayArchive ? "Restore Archive" : "Archive & Start Fresh") { manager.changeBridgeplayPrefix(prefix) }
-        } message: { _ in Text("Quit Steam first. The archive keeps this game’s Bridgeplay prefix and local saves together.") }
+        .confirmationDialog(managedPrefix.map {
+            ($0.isManagedArchive ? "Restore the " : "Archive the ") + $0.family.title + " prefix for app " + $0.appID + "?"
+        } ?? "", isPresented: Binding(get: { managedPrefix != nil }, set: { if !$0 { managedPrefix = nil } }),
+                            presenting: managedPrefix) { prefix in
+            Button(prefix.isManagedArchive ? "Restore Archive" : "Archive & Start Fresh") { manager.changeManagedPrefix(prefix) }
+        } message: { prefix in
+            Text(prefix.isManagedArchive
+                 ? "Quit Steam first. If a fresh prefix exists, archive it first to keep both copies. Restoring returns this tool’s local files. Shared saves follow the game’s sharing setting."
+                 : "Quit the game and Steam first. The archive keeps this tool’s Windows files, local saves and launch records. The next launch creates a fresh prefix and can load shared or Steam Cloud saves.")
+        }
         .confirmationDialog("Set up Steam Mac Manager for Steam?", isPresented: $settingUp) {
             Button("Set Up Steam") { manager.syncSteamChoices(setup: true) }
         } message: { Text("With Steam closed, SMM backs up the current Steam launcher and installs its compatibility integration. Steam will show SMM runtime choices. You can restore the previous launcher here.") }
@@ -629,8 +631,8 @@ struct ManagerWindow: View {
             Button("Reveal") {
                 NSWorkspace.shared.activateFileViewerSelecting([files.fileExists(atPath: prefix.url.path) ? prefix.url : prefix.state.root])
             }
-            if prefix.isBridgeplayArchive {
-                Button("Restore Archive…") { bridgeplayPrefix = prefix }.disabled(manager.busy != nil)
+            if prefix.isManagedArchive {
+                Button("Restore Archive…") { managedPrefix = prefix }.disabled(manager.busy != nil)
             } else if let phase = prefix.archivePhase {
                 let action: Manager.Recovery = phase == .archived ? .restore : .finish
                 if phase == .archived {
@@ -652,9 +654,8 @@ struct ManagerWindow: View {
                     case .crossover:
                         Button("Repair CrossOver FEX…") { manager.recover(prefix, using: .fex) }
                         Button("Archive & Start Fresh…") { manager.recover(prefix, using: .archive) }
-                    case .bridgeplay:
-                        Button("Archive & Start Fresh…") { bridgeplayPrefix = prefix }
-                    case .hadron, .protium: EmptyView()
+                    case .hadron, .bridgeplay, .protium:
+                        Button("Archive & Start Fresh…") { managedPrefix = prefix }
                     }
                 }.fixedSize().disabled(manager.busy != nil)
             }

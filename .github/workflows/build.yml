@@ -1,10 +1,10 @@
 name: Build and test Mac manager
 on:
   push:
-    branches: [main, feature/notproton-hadron, feature/runtime-updates, feature/per-game-compatibility, feature/standalone-steam-tools, feature/crossover-runner-import, feature/notproton-component-updates, feature/bridgeplay-runtime, feature/local-save-sharing, feature/protium-runtime, 'release/**']
+    branches: [main, feature/notproton-hadron, feature/runtime-updates, feature/per-game-compatibility, feature/standalone-steam-tools, feature/crossover-runner-import, feature/notproton-component-updates, feature/bridgeplay-runtime, feature/local-save-sharing, feature/protium-runtime, feature/public-release-prep, 'release/**']
     tags: ['v*']
   pull_request:
-    branches: [main, feature/notproton-hadron, feature/runtime-updates, feature/per-game-compatibility, feature/standalone-steam-tools, feature/crossover-runner-import, feature/notproton-component-updates, feature/bridgeplay-runtime, feature/local-save-sharing]
+    branches: [main, feature/notproton-hadron, feature/runtime-updates, feature/per-game-compatibility, feature/standalone-steam-tools, feature/crossover-runner-import, feature/notproton-component-updates, feature/bridgeplay-runtime, feature/local-save-sharing, feature/protium-runtime]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
