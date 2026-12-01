@@ -6,6 +6,12 @@ static void remove_unlisted_tools(const char *unused) { (void)unused; }
 #undef main
 
 int main(int argc, char **argv) {
+    tool_entry_t pro;
+    char pin[] = "smm-proton-protium-0.7.0\t-\tprotium\tSMM Protium 0.7.0\t-";
+    char latest[] = "smm-proton-protium-latest\t-\tprotium\tSMM Protium Latest\t-";
+    char wrong[] = "smm-proton-protium-latest\t-\thadron\tSMM Protium Latest\t-";
+    if (!parse_tool_line(pin, &pro) || strcmp(pro.flavor, "protium") || pro.build[0] ||
+        !parse_tool_line(latest, &pro) || parse_tool_line(wrong, &pro)) return 8;
     if (argc < 8) return 2;
     int bridgeplay_count = atoi(argv[3]);
     int first_cross = 4 + bridgeplay_count;

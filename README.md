@@ -1,24 +1,25 @@
 # Steam Mac Manager
 
-Play Windows Steam games on an Apple Silicon Mac and choose a runtime in each game’s **Properties → Compatibility** page. Hadron and Bridgeplay WineCX provide free runtime choices. Import an activated CrossOver or CrossOver Preview app in SMM to add separate FEX and Rosetta choices. SMM can be closed while you play.
+Play Windows Steam games on an Apple Silicon Mac and choose a runtime in each game’s **Properties → Compatibility** page. Protium, Hadron and Bridgeplay WineCX provide free runtime choices. Import an activated CrossOver or CrossOver Preview app in SMM to add separate FEX and Rosetta choices. SMM can be closed while you play.
 
 ## Set up Steam
 
-1. Download the Apple Silicon ZIP from [testing releases](https://github.com/Destorino5/steam-mac-manager/releases), extract **Steam Mac Manager.app** and open it. Hadron 0.4.x requires macOS 27. Testing builds are ad-hoc signed. You can also build locally with Apple’s command-line tools, Git, CMake and `sh scripts/package.sh`.
-2. In **Runtimes**, choose **Bridgeplay → Manage WineCX…** for WineCX, or stage an official Hadron release. SMM verifies the upstream disk image, stages the signed app and fetches the matching Steam files from Valve. If you quit during a mount, choose the same release again. For CrossOver, choose **Runtimes → CrossOver via NotProton → Add CrossOver App…** and select the activated app. If NotProton already prepared the build, choose **Import Existing Builds**. SMM verifies the build and fetches its runner components directly.
+1. Download the Apple Silicon ZIP from [testing releases](https://github.com/Destorino5/steam-mac-manager/releases), extract **Steam Mac Manager.app** and open it. Protium 0.6.2 and 0.7.0 and Hadron 0.4.x require macOS 27. Testing builds are ad-hoc signed. You can also build locally with Apple’s command-line tools, Git, CMake and `sh scripts/package.sh`.
+2. In **Runtimes**, choose **Bridgeplay → Manage WineCX…** for WineCX, or use **Stage Release…** on the Protium or Hadron card. SMM verifies the upstream disk image, stages the signed app and fetches the matching Steam files from Valve. If you quit during a mount, choose the same release again. For CrossOver, choose **Runtimes → CrossOver via NotProton → Add CrossOver App…** and select the activated app. If NotProton already prepared the build, choose **Import Existing Builds**. SMM verifies the build and fetches its runner components directly.
 3. Quit Steam with **⌘Q**. Choose **Status → Set Up Steam…**. SMM backs up your Steam launcher and installs its compatibility component. macOS may request App Management access. Open Steam normally, then choose a tool under the game’s **Properties → Compatibility**. Enable the per-game override if prompted.
 
 ## Runtimes and settings
 
 | Family | Pin | Latest |
 | --- | --- | --- |
+| Protium | Exact staged release from 0.6.2 onward | Highest staged version number |
 | Hadron | Exact staged build | Highest staged release version |
 | Bridgeplay WineCX | Enabled WineCX 11.15 or 11.17 | Highest enabled WineCX version |
 | CrossOver FEX Preview | Exact FEX build and preview date | Newest deployed FEX preview date |
 | CrossOver Rosetta Preview | Exact Rosetta build and preview date | Newest deployed Rosetta preview date |
 | CrossOver stable | Version within its translator | Highest deployed stable version within its translator |
 
-Stable FEX entries appear when a supported stable FEX deployment is available. A new staged Hadron enters Steam’s menu after restart. Quit Steam before importing a CrossOver build. An active SMM setup publishes new choices automatically. If a stock installer previously took over Steam, use **Status → Set Up Steam…** once after importing. SMM uses a private launcher for each licensed deployment. On the Hadron panel, the HUD, MetalFX, vertical sync and scrolling controls write per-game settings. **Runtimes** also checks releases and downloads the upstream Protium app.
+Stable FEX entries appear when a supported stable FEX deployment is available. A new staged Hadron enters Steam’s menu after restart. Quit Steam before importing a CrossOver build. An active SMM setup publishes new choices automatically. If a stock installer previously took over Steam, use **Status → Set Up Steam…** once after importing. SMM uses a private launcher for each licensed deployment. On the Hadron panel, the HUD, MetalFX, vertical sync and scrolling controls write per-game settings. The Protium panel offers the Metal HUD, Retina resolution, the experimental Steam overlay, synchronization, FEX disk cache, controller input and process statistics. SMM stages Protium’s signed app intact and uses its bundled Python to obtain Valve’s Windows client files. Open Steam normally. An existing standalone Protium guard can independently change Steam’s mappings.
 
 **CrossOver via NotProton** credits NotProtonNot and contributors for the game launcher and runtime integration. SMM checks the latest stable release at startup, on **Check for Updates** and when preparing a CrossOver import. **Download Updates** applies compatible component updates to existing CrossOver choices. **Prepare Components** also works before importing a build. The box shows the component version prepared or in use alongside the latest upstream version.
 
@@ -28,9 +29,9 @@ If an upstream release changes the required native bridge, supported Wine patche
 
 ## Prefix management and recovery
 
-**Prefixes → Game State → Copy Switch Report** shows which build last ran for a game. Managed Hadron uses `steamapps/compatdata/<appID>/smm-hadron/pfx` in the game’s Steam library. Bridgeplay uses `smm-bridgeplay/pfx` in the same game directory. The **Crossover** row covers FEX and Rosetta at `pfx`. Use **Prefixes** to reveal or back up a prefix with the game and Steam closed.
+**Prefixes → Game State → Copy Switch Report** shows which build last ran for a game. Managed Hadron uses `steamapps/compatdata/<appID>/smm-hadron/pfx` in the game’s Steam library. Bridgeplay uses `smm-bridgeplay/pfx` and Protium uses `smm-protium/pfx` in the same game directory. The **Crossover** row covers FEX and Rosetta at `pfx`. Use **Prefixes** to reveal or back up a prefix with the game and Steam closed.
 
-**Local save sharing** is on by default. Launch the tool with the progress you want first. A game with a single existing checkpoint can start in any managed tool. Each subsequent tool receives the most recent checkpoint before the game opens. CrossOver FEX and Rosetta use the same prefix. Hadron and Bridgeplay retain separate prefixes and regular save files. HoloCure works offline across all three families. The game’s Steam Cloud status is independent of this feature.
+**Local save sharing** is on by default. Launch the tool with the progress you want first. A game with a single existing checkpoint can start in any managed tool. Each subsequent tool receives the most recent checkpoint before the game opens. CrossOver FEX and Rosetta use the same prefix. Protium, Hadron and Bridgeplay each retain their own prefix and regular save files. HoloCure uses the same local checkpoint across managed tools when sharing is enabled. The game’s Steam Cloud status is independent of this feature.
 
 In **Prefixes**, turn **Share local saves across compatibility tools by default** on or off. A game’s **Save Sharing → Stop Sharing…** keeps an independent copy in every initialized tool. Use **Share From This Tool…** to resume from a particular checkpoint or opt in while the global default is off. On any live prefix, **Save Sharing → Reveal Previous Saves** lists this game’s saved copies, including earlier HoloCure sharing archives. Choose **Open in Finder** to inspect a copy. When there are no copies, SMM says so. The bundled Windows-profile save catalog covers 15,285 Steam app IDs. For another title, use **Add Save Folder…** to select its own folder under AppData, Documents or Saved Games. [Save-location data from Ludusavi and PCGamingWiki](https://github.com/mtkennerly/ludusavi-manifest)
 

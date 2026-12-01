@@ -2,6 +2,10 @@
 import argparse
 import hashlib
 import io
+import json
+import shutil
+import subprocess
+import tempfile
 from pathlib import Path
 import tarfile
 import zipfile
@@ -13,6 +17,8 @@ folder = f"SteamMacManager-{version}-MacBuildKit"
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("app_zip", nargs="?", type=Path, default=root / "dist" / f"SteamMacManager-{version}-arm64.zip")
 parser.add_argument("--output-dir", type=Path, default=root / "dist")
+parser.add_argument("--rebuild-provider", type=Path, metavar="CMAKE_WHEEL",
+                    help="Use the verified alpha.13 app as a source donor and bundle CMake to rebuild the changed provider offline.")
 args = parser.parse_args()
 args.output_dir.mkdir(parents=True, exist_ok=True)
 out = args.output_dir / (folder + ".zip")
@@ -57,6 +63,45 @@ def provider_source(data):
         return result.getvalue(), launcher
 
 
+def rebuild_source(data):
+    # Reconstruct the exact upstream files from the previously shipped source before applying this revision.
+    with tempfile.TemporaryDirectory() as directory:
+        work = Path(directory)
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+            archive.extractall(work, filter="data")
+        for reverse, patch in [(True, work / "smm/Provider/manager.patch"), (False, root / "Provider/manager.patch")]:
+            with patch.open("rb") as stream:
+                subprocess.run(["patch", "-s", "--fuzz=0", "-p1", "-R" if reverse else "-N"], cwd=work, stdin=stream, check=True)
+        header = "#define SMM_HADRON_OPTIONS " + json.dumps((root / "Provider/hadron-options.js").read_text()) + chr(10)
+        (work / "dylib/feats/smm_hadron_options.h").write_text(header)
+        for path in sorted((root / "Provider").glob("*")) + [root / "scripts/prepare-provider.sh"]:
+            shutil.copyfile(path, work / "smm" / path.relative_to(root))
+        result = io.BytesIO()
+        with tarfile.open(fileobj=result, mode="w:gz") as archive:
+            for path in sorted(work.iterdir()):
+                archive.add(path, arcname=path.name)
+        return result.getvalue()
+
+
+def include_cmake(package, wheel):
+    # Universal macOS binaries from the official PyPI cmake 3.31.6 wheel.
+    expected = "da9d4fd9abd571fd016ddb27da0428b10277010b23bb21e3678f8b9e96e1686e"
+    if hashlib.sha256(wheel.read_bytes()).hexdigest() != expected:
+        raise ValueError("The CMake wheel does not match the pinned macOS distribution.")
+    with zipfile.ZipFile(wheel) as archive:
+        for entry in archive.infolist():
+            name = entry.filename
+            if entry.is_dir():
+                continue
+            if name == "cmake/data/bin/cmake" or name.startswith(("cmake/data/share/cmake-3.31/", "cmake/data/doc/")):
+                dest = name.removeprefix("cmake/data/")
+            elif ".dist-info/licenses/" in name:
+                dest = "licenses/" + name.split(".dist-info/licenses/")[1]
+            else:
+                continue
+            write_entry(package, ".build/kit-cmake/" + dest, archive.read(entry), 0o755 if dest == "bin/cmake" else 0o644)
+
+
 def write_entry(package, path, data, mode=0o644):
     entry = zipfile.ZipInfo(f"{folder}/{path}")
     entry.create_system = 3
@@ -78,13 +123,19 @@ try:
     with zipfile.ZipFile(args.app_zip) as release, zipfile.ZipFile(staging, "w", zipfile.ZIP_DEFLATED) as package:
         for path in sorted(inputs):
             package.write(path, folder + "/" + str(path.relative_to(root)))
-        source, raw_launcher = provider_source(release.read(provider + "source.tar.gz"))
-        write_entry(package, ".build/steam-provider/source.tar.gz", source)
-        for name in ["COPYING", "NOTICE.md", "profile.json", "notproton.dylib"]:
-            write_entry(package, ".build/steam-provider/" + name, release.read(provider + name),
-                        0o755 if name == "notproton.dylib" else 0o644)
-        # package.sh applies the SMM prefix changes to this original exactly once.
-        write_entry(package, ".build/steam-provider/crossover-run", raw_launcher, 0o755)
+        data = release.read(provider + "source.tar.gz")
+        if args.rebuild_provider:
+            if hashlib.sha256(args.app_zip.read_bytes()).hexdigest() != "9c1b14b9dceff7b016dd7233d20ac15971a3210541a567cc748189cdf10a3c17":
+                raise ValueError("Rebuilding requires the verified alpha.13 Apple Silicon ZIP.")
+            write_entry(package, ".build/provider-input.tar.gz", rebuild_source(data))
+            include_cmake(package, args.rebuild_provider)
+        else:
+            source, raw_launcher = provider_source(data)
+            write_entry(package, ".build/steam-provider/source.tar.gz", source)
+            for name in ["COPYING", "NOTICE.md", "profile.json", "notproton.dylib"]:
+                write_entry(package, ".build/steam-provider/" + name, release.read(provider + name),
+                            0o755 if name == "notproton.dylib" else 0o644)
+            write_entry(package, ".build/steam-provider/crossover-run", raw_launcher, 0o755)
         for helper, directory, script, notices in helpers:
             with tarfile.open(fileobj=io.BytesIO(release.read(resources + helper + "-source.tar.gz")), mode="r:gz") as archive:
                 require_source(archive, "selected/" + helper + ".swift", "Helpers/" + helper + ".swift")

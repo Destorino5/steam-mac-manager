@@ -17,7 +17,7 @@ import Foundation
             let choice = try SteamChoiceRegistration.Receipt.read(folder, verify: false).choice
             let env = ProcessInfo.processInfo.environment
             var sharing: LocalGameSaves?
-            if verb == "waitforexitandrun" || (verb == "runinprefix" && choice.engine != .hadron), let path = env["STEAM_COMPAT_DATA_PATH"], path.hasPrefix("/"),
+            if verb == "waitforexitandrun" || (verb == "run" && choice.engine == .protium) || (verb == "runinprefix" && choice.engine != .hadron && choice.engine != .protium), let path = env["STEAM_COMPAT_DATA_PATH"], path.hasPrefix("/"),
                !path.split(separator: "/").contains("..") {
                 let base = URL(fileURLWithPath: path).standardizedFileURL
                 let id = base.lastPathComponent, expected = env["STEAM_COMPAT_APP_ID"] ?? ""
@@ -28,8 +28,10 @@ import Foundation
                     sharing = LocalGameSaves(game: DefaultState(root: base), support: support)
                 }
             }
-            if choice.engine == .bridgeplay { try launchBridgeplay(choice, in: support, arguments: raw, sharing: sharing) }
-            let args = Array(raw.prefix(2)) + raw.dropFirst(2).filter { bridgeplayOptions[$0] == nil }
+            if choice.engine == .protium { try launchProtium(choice, in: support, arguments: raw, sharing: sharing) }
+            let otherArgs = Array(raw.prefix(2)) + raw.dropFirst(2).filter { ProtiumOption.values[$0] == nil }
+            if choice.engine == .bridgeplay { try launchBridgeplay(choice, in: support, arguments: otherArgs, sharing: sharing) }
+            let args = Array(otherArgs.prefix(2)) + otherArgs.dropFirst(2).filter { bridgeplayOptions[$0] == nil }
             if choice.engine == .hadron {
                 if verb != "getcompatpath" {
                     let selected = try HadronVersions.launchDirectory(in: support, pin: choice.pin)
@@ -58,6 +60,81 @@ import Foundation
         "SMM_BRIDGEPLAY_BACKEND=dxvk": ("NOTPROTON_BACKEND", "dxvk"),
         "SMM_BRIDGEPLAY_BACKEND=auto": ("NOTPROTON_BACKEND", "")
     ]
+
+    private static func launchProtium(_ choice: SteamChoice, in support: URL, arguments: [String], sharing: LocalGameSaves?) throws -> Never {
+        let verb = arguments.first ?? ""
+        // The SMM provider asks for the managed data directory before starting a game.
+        guard ["run", "waitforexitandrun", "runinprefix", "getcompatpath"].contains(verb) else { exit(0) }
+        let env = ProcessInfo.processInfo.environment
+        guard let path = env["STEAM_COMPAT_DATA_PATH"], path.hasPrefix("/"), !path.split(separator: "/").contains("..") else {
+            throw ManagerError("Steam did not supply a compatibility data directory.")
+        }
+        let base = URL(fileURLWithPath: path).standardizedFileURL, id = base.lastPathComponent
+        guard !id.isEmpty, id.utf8.allSatisfy({ (48...57).contains($0) }),
+              base.deletingLastPathComponent().lastPathComponent == "compatdata",
+              base.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent == "steamapps",
+              [env["SteamAppId"], env["STEAM_COMPAT_APP_ID"]].compactMap({ $0 }).allSatisfy({ $0.isEmpty || $0 == "0" || $0 == id }) else {
+            throw ManagerError("Unexpected Steam game data directory for Protium.")
+        }
+        let data = base.appendingPathComponent("smm-protium"), pfx = data.appendingPathComponent("pfx")
+        for dir in [base, data, pfx] {
+            if let type = try DefaultState.type(dir), type != .typeDirectory { throw ManagerError("The managed Protium directory points elsewhere.") }
+        }
+        if verb == "getcompatpath" { print(data.path); exit(0) }
+        guard arguments.count >= 2 else { throw ManagerError("Steam did not supply an executable to Protium.") }
+        let versions = ProtiumVersions(support: support), selected = try versions.target(choice.pin)
+        let contents = selected.appendingPathComponent("Protium.app/Contents")
+        let scripts = contents.appendingPathComponent("Resources/steamplay")
+        let runtime = contents.appendingPathComponent("SharedSupport/runtime")
+        let home = data.appendingPathComponent("steamplay")
+        if let type = try DefaultState.type(home), type != .typeDirectory { throw ManagerError("The managed Protium settings folder points elsewhere.") }
+        for dir in [pfx, home] { try files.createDirectory(at: dir, withIntermediateDirectories: true) }
+        let fd = try ProtiumVersions.lockPrefix(data)
+        defer { close(fd) }
+        var variables = ["STEAM_COMPAT_DATA_PATH": data.path, "STEAM_COMPAT_APP_ID": id, "SteamAppId": id,
+                         "STEAM_ROOT": support.appendingPathComponent("Steam").path, "STEAMPLAY_HOME": home.path,
+                         "PROTIUM_NO_UPDATE_CHECK": "1", "PROTIUM_UPDATE_CACHE": home.appendingPathComponent("updates").path,
+                         "PROTON_DIR": scripts.path, "WINE_INSTALL": runtime.path, "WINEPREFIX": pfx.path,
+                         "GIO_MODULE_DIR": runtime.appendingPathComponent("lib/external/gio/modules").path,
+                         "PROTIUM_PYTHON": contents.appendingPathComponent("SharedSupport/python/bin/python3").path,
+                         "WIN_STEAM_DLLS": selected.appendingPathComponent("steamclient-windows").path,
+                         "STEAMPLAY_TOOL_LOG": data.appendingPathComponent("steamplay-tool.log").path,
+                         "STEAMPLAY_LOG": data.appendingPathComponent("steamplay-run.log").path]
+        var args = Array(arguments.prefix(2))
+        for arg in arguments.dropFirst(2) {
+            if let (key, value) = ProtiumOption.values[arg] { variables[key] = value }
+            else if bridgeplayOptions[arg] == nil && !hadronSettings.contains(arg) { args.append(arg) }
+        }
+        // wineboot starts the first wineserver. Give it the same process settings as the game.
+        variables["WINEFSYNC"] = (variables["PROTON_NO_FSYNC"] ?? env["PROTON_NO_FSYNC"]) == "1" ? "0" : (env["WINEFSYNC"] ?? "1")
+        variables["WINE_MAC_RETINA"] = variables["WINE_MAC_RETINA"] ?? env["WINE_MAC_RETINA"] ?? "auto"
+        variables["WINEDLLOVERRIDES"] = env["WINEDLLOVERRIDES"] ?? "mscoree,mshtml="
+        for (key, value) in variables {
+            guard setenv(key, value, 1) == 0 else { throw POSIXError(.ENOMEM) }
+        }
+        let wine = runtime.appendingPathComponent("bin/wine")
+        if verb == "runinprefix" { exit(try supervised(wine, Array(args.dropFirst()), lock: fd)) }
+        let entry = scripts.appendingPathComponent("steamplay-tools/proton-macos/run")
+        let play = { () throws -> Int32 in
+            let note = data.appendingPathComponent("smm-protium-build")
+            try? Data((selected.lastPathComponent + "\n").utf8).write(to: note, options: .atomic)
+            return try supervised(entry, args, lock: fd)
+        }
+        if let sharing {
+            do {
+                let status = try sharing.launch(.protium, bootstrap: {
+                    let boot = try supervised(wine, ["wineboot", "-u"], lock: fd)
+                    guard boot == 0 else { return boot }
+                    return try supervised(runtime.appendingPathComponent("bin/wineserver"), ["-w"], lock: fd)
+                }, play: play)
+                exit(status)
+            } catch {
+                sharing.recordError(error.localizedDescription)
+                throw error
+            }
+        }
+        exit(try play())
+    }
 
     private static func launchBridgeplay(_ choice: SteamChoice, in support: URL, arguments: [String], sharing: LocalGameSaves?) throws -> Never {
         guard let build = BridgeplayBuild.staged(in: support).first(where: { choice.pin == nil || $0.rawValue == choice.pin }) else {

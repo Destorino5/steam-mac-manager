@@ -2,18 +2,19 @@ import Darwin
 import Foundation
 
 enum SaveFamily: String, Codable, CaseIterable {
-    case crossover, hadron, bridgeplay
+    case crossover, hadron, bridgeplay, protium
 
     init(_ engine: SteamEngine) {
         switch engine {
         case .fex, .rosetta: self = .crossover
         case .hadron: self = .hadron
         case .bridgeplay: self = .bridgeplay
+        case .protium: self = .protium
         }
     }
 
     var title: String {
-        switch self { case .crossover: return "CrossOver"; case .hadron: return "Hadron"; case .bridgeplay: return "Bridgeplay" }
+        switch self { case .crossover: return "CrossOver"; case .hadron: return "Hadron"; case .bridgeplay: return "Bridgeplay"; case .protium: return "Protium" }
     }
 
     func prefix(_ root: URL) -> URL {
@@ -21,6 +22,7 @@ enum SaveFamily: String, Codable, CaseIterable {
         case .crossover: return root.appendingPathComponent("pfx")
         case .hadron: return root.appendingPathComponent("smm-hadron/pfx")
         case .bridgeplay: return root.appendingPathComponent("smm-bridgeplay/pfx")
+        case .protium: return root.appendingPathComponent("smm-protium/pfx")
         }
     }
 }
@@ -116,7 +118,7 @@ enum SaveLocations {
         }
         // Older WineCX prefixes keep their actual Windows user in crossover even if
         // Steam has separately created a real steamuser directory for Auto-Cloud.
-        let preferred = family == .hadron ? ["steamuser", "crossover"] : ["crossover", "steamuser"]
+        let preferred = (family == .hadron || family == .protium) ? ["steamuser", "crossover"] : ["crossover", "steamuser"]
         for name in preferred {
             if let dir = directories.first(where: { $0.lastPathComponent.caseInsensitiveCompare(name) == .orderedSame }) { return dir }
         }

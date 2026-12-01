@@ -31,7 +31,7 @@ func checkLocalSaveSharing(in root: URL) throws {
 
     for (index, first) in SaveFamily.allCases.enumerated() {
         let s = make("first-" + first.rawValue)
-        let second = SaveFamily.allCases[(index + 1) % 3], third = SaveFamily.allCases[(index + 2) % 3]
+        let second = SaveFamily.allCases[(index + 1) % SaveFamily.allCases.count], third = SaveFamily.allCases[(index + 2) % SaveFamily.allCases.count]
         try launch(s, first) { try write("checkpoint A", progress(s, first)) }
         try write("some older progress", progress(s, second))
         try launch(s, second) {
@@ -50,6 +50,8 @@ func checkLocalSaveSharing(in root: URL) throws {
             try check(try read(progress(s, first)) == "checkpoint C", "progress returns to the first tool")
             try check(!files.fileExists(atPath: progress(s, first).deletingLastPathComponent().appendingPathComponent("slot2.dat").path), "deleted save slot stays deleted")
         }
+        let fourth = SaveFamily.allCases[(index + 3) % SaveFamily.allCases.count]
+        try launch(s, fourth) { try check(try read(progress(s, fourth)) == "checkpoint C", "the fourth family receives the shared save") }
         try s.setSharing(from: first, enabled: false)
         for f in SaveFamily.allCases {
             try check(try read(progress(s, f)) == "checkpoint C" && DefaultState.type(progress(s, f)) == .typeRegular, "Stop leaves physical independent checkpoints")
@@ -119,8 +121,9 @@ func checkLocalSaveSharing(in root: URL) throws {
               && originals.contains { $0.family == .crossover && (try? read($0.folder.appendingPathComponent("SAVE_N.DAT"))) == "legacy" }, "history finds the 20-coin backup and earlier Crossover save and skips unrelated, incomplete or linked folders")
     let library = split.game.root.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     try files.createDirectory(at: SaveFamily.bridgeplay.prefix(split.game.root), withIntermediateDirectories: true)
+    try files.createDirectory(at: SaveFamily.protium.prefix(split.game.root), withIntermediateDirectories: true)
     let rows = GamePrefix.list(in: library).filter { $0.saveFamily != nil }
-    try check(rows.map(\.label) == ["Crossover", "Hadron (managed)", "Bridgeplay (managed)"] && rows.map(\.family) == SaveFamily.allCases, "each live prefix displays its tool name")
+    try check(rows.map(\.label) == ["Crossover", "Hadron (managed)", "Bridgeplay (managed)", "Protium (managed)"] && rows.map(\.family) == SaveFamily.allCases, "each live prefix displays its tool name")
     for row in rows {
         try check(try LocalGameSaves(game: row.state, support: support).previousSaves().map(\.id) == originals.map(\.id), "every live row can reach the same previous saves")
     }

@@ -98,6 +98,16 @@ struct GamePrefix: Identifiable {
     }
 
     func backup(to folder: URL) throws -> URL {
+        if saveFamily == .protium {
+            let data = url.deletingLastPathComponent()
+            guard try DefaultState.type(data) == .typeDirectory, try DefaultState.type(url) == .typeDirectory else {
+                throw ManagerError("The managed Protium prefix moved or points elsewhere.")
+            }
+            let fd = try ProtiumVersions.lockPrefix(data)
+            defer { close(fd) }
+            try DefaultState.requireIdleWine(url)
+            return try copyPrefix(to: folder, materialiseSave: false)
+        }
         if saveFamily == .bridgeplay { return try withBridgeplayOffline { try copyPrefix(to: folder, materialiseSave: false) } }
         if appID == HoloCureSaves.appID, archivePhase == nil {
             return try state.offline(includeHadron: true) {

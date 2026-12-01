@@ -3,10 +3,10 @@ import Darwin
 import Foundation
 
 enum SteamEngine: String, Codable {
-    case hadron, fex, rosetta, bridgeplay
+    case hadron, fex, rosetta, bridgeplay, protium
     var isCrossOver: Bool { self == .fex || self == .rosetta }
     var label: String {
-        switch self { case .hadron: return "Hadron"; case .fex: return "FEX"; case .rosetta: return "Rosetta"; case .bridgeplay: return "Bridgeplay WineCX" }
+        switch self { case .hadron: return "Hadron"; case .fex: return "FEX"; case .rosetta: return "Rosetta"; case .bridgeplay: return "Bridgeplay WineCX"; case .protium: return "Protium" }
     }
 }
 
@@ -112,7 +112,7 @@ struct SteamChoice: Codable, Equatable, Identifiable {
         return prefix + SHA256.hash(data: Data(suffix.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
     }
     static func ownsName(_ name: String) -> Bool {
-        name.hasPrefix("smm-proton-hadron-") || name.hasPrefix("smm-proton-cx-") || name.hasPrefix("smm-proton-bridgeplay-")
+        name.hasPrefix("smm-proton-hadron-") || name.hasPrefix("smm-proton-cx-") || name.hasPrefix("smm-proton-bridgeplay-") || name.hasPrefix("smm-proton-protium-")
     }
 
     static func hadron(_ builds: [HadronBuild]) -> [Self] {
@@ -123,6 +123,12 @@ struct SteamChoice: Codable, Equatable, Identifiable {
         }
         result.append(Self(engine: .hadron, preview: false, pin: nil, title: "SMM Hadron Latest", panelBuild: nil))
         return result
+    }
+
+    static func protium(_ versions: [String]) -> [Self] {
+        guard !versions.isEmpty else { return [] }
+        return versions.map { Self(engine: .protium, preview: false, pin: $0, title: "SMM Protium " + $0, panelBuild: nil) } +
+            [Self(engine: .protium, preview: false, pin: nil, title: "SMM Protium Latest", panelBuild: nil)]
     }
 
     static func bridgeplay(_ staged: [BridgeplayBuild]) -> [Self] {

@@ -140,6 +140,12 @@ struct FEXCheck {
                 if !events.isEmpty { lines.append("\(label)/\(file)\n  " + events.joined(separator: "\n  ")) }
             }
         }
+        let protium = game.root.appendingPathComponent("smm-protium/smm-protium-build")
+        if (try? DefaultState.type(protium)) == .typeRegular,
+           let raw = try? String(contentsOf: protium, encoding: .utf8) {
+            let version = raw.trimmingCharacters(in: .newlines)
+            if ProtiumVersions.valid(version) { lines.append("Last managed Protium launch = " + version) }
+        }
         let buildNote = managed.appendingPathComponent("smm-hadron-build")
         if (try? DefaultState.type(buildNote)) == .typeRegular,
            let raw = try? String(contentsOf: buildNote, encoding: .utf8) {

@@ -90,15 +90,15 @@ struct HadronDiskImage {
         }
     }
 
-    private func useOwned(_ mount: URL, _ stage: (URL) throws -> HadronBuild) throws -> HadronBuild {
+    private func useOwned<T>(_ mount: URL, _ stage: (URL) throws -> T) throws -> T {
         var info = stat()
-        guard lstat(mount.path, &info) == 0, Self.readOnly(mount) else { throw ManagerError("The Hadron volume was unmounted before staging.") }
+        guard lstat(mount.path, &info) == 0, Self.readOnly(mount) else { throw ManagerError("The release volume was unmounted before staging.") }
         let result = Result { try stage(mount) }
         do { try Self.ejectOwned(mount, device: info.st_dev) }
         catch {
             switch result {
-            case .success(let build):
-                throw ManagerError("Hadron \(build.label) is staged. macOS kept its temporary disk image mounted at \(mount.path). You can activate the staged build after quitting Steam.")
+            case .success:
+                throw ManagerError("The release is staged. macOS kept its temporary disk image mounted at \(mount.path). You can activate the staged build after quitting Steam.")
             case .failure(let stageError):
                 throw ManagerError("\(stageError.localizedDescription)\nmacOS also kept the temporary image mounted at \(mount.path).")
             }
@@ -116,30 +116,34 @@ struct HadronDiskImage {
         var info = stat()
         guard lstat(work.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
               info.st_uid == getuid(), info.st_mode & 0o077 == 0 else {
-            throw ManagerError("The private Hadron staging directory is occupied.")
+            throw ManagerError("The private release staging directory is occupied.")
         }
     }
 
     func stage(_ image: URL, digest: String, using stage: (URL) throws -> HadronBuild) throws -> HadronBuild {
+        try withVolume(image, digest: digest, using: stage)
+    }
+
+    func withVolume<T>(_ image: URL, digest: String, using stage: (URL) throws -> T) throws -> T {
         guard try DefaultState.type(image) == .typeRegular, try Release.digest(image) == digest else {
-            throw ManagerError("The Hadron disk image failed its upstream SHA-256 check.")
+            throw ManagerError("The disk image failed its upstream SHA-256 check.")
         }
         let work = image.deletingLastPathComponent().appendingPathComponent(".smm-mount-" + String(digest.dropFirst(7)), isDirectory: true)
         try Self.privateDirectory(work)
         let fd = open(work.appendingPathComponent("stage.lock").path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0o600)
-        guard fd >= 0 else { throw ManagerError("Could not open the Hadron staging lock.") }
+        guard fd >= 0 else { throw ManagerError("Could not open the release staging lock.") }
         defer { close(fd) }
         var lock = stat()
-        guard fstat(fd, &lock) == 0, lock.st_mode & S_IFMT == S_IFREG else { throw ManagerError("The Hadron staging lock is occupied.") }
-        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw ManagerError("Another manager is already staging this Hadron release. Try again when it finishes.") }
+        guard fstat(fd, &lock) == 0, lock.st_mode & S_IFMT == S_IFREG else { throw ManagerError("The release staging lock is occupied.") }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw ManagerError("Another manager is already staging this release. Try again when it finishes.") }
 
         let mount = work.appendingPathComponent("volume", isDirectory: true)
         if try DefaultState.type(mount) == nil { try files.createDirectory(at: mount, withIntermediateDirectories: false) }
-        guard try DefaultState.type(mount) == .typeDirectory else { throw ManagerError("The Hadron mount point is occupied.") }
+        guard try DefaultState.type(mount) == .typeDirectory else { throw ManagerError("The release mount point is occupied.") }
         let copy = work.appendingPathComponent("retry.dmg")
         let partial = work.appendingPathComponent("copying.dmg")
         if let type = try DefaultState.type(partial) {
-            guard type == .typeRegular else { throw ManagerError("The Hadron temporary copy path is occupied.") }
+            guard type == .typeRegular else { throw ManagerError("The release temporary copy path is occupied.") }
             try files.removeItem(at: partial)
         }
         defer { _ = unlink(partial.path) }
@@ -151,7 +155,7 @@ struct HadronDiskImage {
         if let type = try DefaultState.type(copy) {
             keepCopy = true
             guard type == .typeRegular, try Release.digest(copy) == digest else {
-                throw ManagerError("The saved Hadron retry image failed verification. Its location is \(copy.path).")
+                throw ManagerError("The saved retry image failed verification. Its location is \(copy.path).")
             }
             keepCopy = false
             if let own = Self.mountedVolume(for: copy) {
@@ -160,7 +164,7 @@ struct HadronDiskImage {
             }
         }
 
-        func reuseOriginal() throws -> HadronBuild? {
+        func reuseOriginal() throws -> T? {
             if Self.mountedRoot(mount), let own = Self.mountedVolume(for: image, at: mount) {
                 return try useOwned(own, stage)
             }
@@ -180,7 +184,7 @@ struct HadronDiskImage {
         // Publish a complete private copy atomically so a quit during copying is recoverable.
         if try DefaultState.type(copy) == nil {
             try files.copyItem(at: image, to: partial)
-            guard try Release.digest(partial) == digest else { throw ManagerError("The temporary copy of the Hadron image failed its SHA-256 check.") }
+            guard try Release.digest(partial) == digest else { throw ManagerError("The temporary copy of the release image failed its SHA-256 check.") }
             try DefaultState.move(partial, to: copy)
         }
         for delay in [0.3, 1.0] {
@@ -198,7 +202,7 @@ struct HadronDiskImage {
             if let error = lastError, !Self.isBusy(error) { throw error }
             if lastError == nil {
                 keepCopy = true
-                throw ManagerError("macOS attached the private Hadron image but its read-only volume is still unavailable. Try Stage Release again to resume.")
+                throw ManagerError("macOS attached the private release image but its read-only volume is still unavailable. Try Stage Release again to resume.")
             }
         }
         throw ManagerError("macOS still reports that \(image.lastPathComponent) is busy after retrying a private copy. The verified download is cached. Close any Finder preview or installer using this image, then choose Stage Release again.\n\(lastError?.localizedDescription ?? "")")

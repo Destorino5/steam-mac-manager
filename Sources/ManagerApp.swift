@@ -30,6 +30,8 @@ final class Manager: ObservableObject {
     @Published var releases: [Engine: Release] = [:]
     @Published var catalogErrors: [Engine: String] = [:]
     @Published var prefixes: [GamePrefix] = []
+    @Published var protiumReleases = [Release]()
+    @Published var protiumBuilds = [String]()
     @Published var hadronReleases: [Release] = []
     @Published var hadronBuilds: [HadronBuild] = []
     @Published var bridgeplayBuilds = [BridgeplayBuild]()
@@ -82,6 +84,7 @@ final class Manager: ObservableObject {
             crossOverChoices = SteamChoice.crossOver(try CrossOverRelease.available(in: support)).filter { $0.pin != nil }.map(\.title)
             crossOverError = nil
         } catch { crossOverChoices = []; crossOverError = error.localizedDescription }
+        protiumBuilds = ProtiumVersions(support: support).staged()
         bridgeplayBuilds = BridgeplayBuild.staged(in: support)
         archivedBridgeplayBuilds = BridgeplayBuild.allCases.filter { $0.ready(in: $0.folder(in: BridgeplayBuild.store(in: support), archived: true)) }
         selectedComponents = NotProtonComponents.selected(in: support)
@@ -121,10 +124,15 @@ final class Manager: ObservableObject {
                     self.catalogErrors[engine] = failure
                 }
             }
-            do { self.hadronReleases = try await Release.hadronReleases() }
+            do { self.hadronReleases = try await Release.stageableReleases(.hadron) }
             catch {
                 if self.hadronReleases.isEmpty, let current = self.releases[.hadron] { self.hadronReleases = [current] }
                 self.catalogErrors[.hadron] = error.localizedDescription
+            }
+            do { self.protiumReleases = try await Release.stageableReleases(.protium) }
+            catch {
+                if self.protiumReleases.isEmpty, let current = self.releases[.protium] { self.protiumReleases = [current] }
+                self.catalogErrors[.protium] = error.localizedDescription
             }
         }
     }
@@ -135,7 +143,7 @@ final class Manager: ObservableObject {
             let active = selectedComponents ?? .baseline
             return latest.version.compare(active.version, options: .numeric) == .orderedDescending
         }
-        let selected = engine == .hadron ? hadronBuilds.first?.version : nil
+        let selected = engine == .hadron ? hadronBuilds.first?.version : (engine == .protium ? protiumBuilds.first : nil)
         guard let latest = releases[engine], let current = selected ?? installedVersion(engine) else { return false }
         return latest.version.compare(current, options: .numeric) == .orderedDescending
     }
@@ -171,6 +179,10 @@ final class Manager: ObservableObject {
                 do {
                     if engine == .notProton && !upstreamApp {
                         notices.append(try await self.prepareComponents())
+                        continue
+                    }
+                    if engine == .protium {
+                        notices.append(try await self.prepareProtium(release))
                         continue
                     }
                     let package = try await release.download(engine, into: root)
@@ -246,6 +258,23 @@ final class Manager: ObservableObject {
                 return result + " Reopen Steam to see the updated choices."
             } catch { return result + " Quit Steam and choose Status → Sync Steam Compatibility Tools. " + error.localizedDescription }
         }
+    }
+
+    private func prepareProtium(_ release: Release) async throws -> String {
+        guard #available(macOS 27, *) else { throw ManagerError("Protium requires macOS 27 or later.") }
+        let versions = ProtiumVersions(support: support), choices = steamChoices
+        let image = try await release.download(.protium, into: packages)
+        try await Task.detached { try versions.stage(image, release: release) }.value
+        if choices.enabled {
+            do { _ = try await Task.detached { try choices.sync(installProvider: true, requireSteamQuit: requireSteamClosed) }.value }
+            catch { return "Protium " + release.version + " is staged. Quit Steam and choose Sync Steam Compatibility Tools in Status. " + error.localizedDescription }
+            return "Protium " + release.version + " is ready in Steam."
+        }
+        return "Protium " + release.version + " is staged. Choose Set Up Steam in Status."
+    }
+
+    func stageProtium(_ release: Release) {
+        activity("Preparing Protium " + release.version + " and its Steam client files…") { try await self.prepareProtium(release) }
     }
 
     func stageHadron(_ release: Release) {
@@ -336,7 +365,7 @@ final class Manager: ObservableObject {
         case share = "Share From This Tool", unshare = "Stop Sharing"
         var detail: String {
             switch self {
-            case .share: return "Use this tool’s local checkpoint for CrossOver, Hadron and Bridgeplay. SMM keeps a backup of differing independent saves before replacing them. Quit Steam and the game first."
+            case .share: return "Use this tool’s local checkpoint for CrossOver, Hadron, Bridgeplay and Protium. SMM keeps a backup of differing independent saves before replacing them. Quit Steam and the game first."
             case .unshare: return "Each initialized tool receives a physical copy of the current checkpoint. Future progress stays with that tool. This game stays opted out until you enable sharing again."
             case .archive: return "The app moves this game’s Crossover prefix and NotProton records, including its launch log, into a dated archive. CrossOver creates a fresh prefix on its next launch. Local-only saves stay in the archive. Wait for Steam Cloud to finish, then quit Steam."
             case .restore: return "The app returns this archive's prefix, local saves and NotProton records to Crossover. If a new Crossover prefix already exists, archive it first."
@@ -446,7 +475,7 @@ struct ManagerWindow: View {
         GroupBox("Steam compatibility") {
             VStack(alignment: .leading, spacing: 10) {
                 LabeledContent("Current integration", value: manager.host.rawValue)
-                Text("Stage Hadron or Bridgeplay WineCX in Runtimes, then set up Steam. Each game’s Compatibility page offers pinned builds and Latest. Import a licensed CrossOver app in Runtimes to add its FEX and Rosetta choices.")
+                Text("Stage Protium, Hadron or Bridgeplay WineCX in Runtimes, then set up Steam. Each game’s Compatibility page offers pinned builds and Latest. Import a licensed CrossOver app in Runtimes to add its FEX and Rosetta choices.")
                     .foregroundStyle(.secondary)
                 HStack {
                     if manager.host == .manager {
@@ -490,6 +519,13 @@ struct ManagerWindow: View {
                             if let note = manager.componentNote { Text(note).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
                             ForEach(manager.crossOverChoices, id: \.self) { Text($0).font(.callout) }
                             if let error = manager.crossOverError { Text(error).foregroundStyle(.secondary) }
+                        } else if engine == .protium {
+                            Link("Protium by Ethan Hurst (0xLeathery) and contributors", destination: URL(string: "https://github.com/0xLeathery/protium")!).font(.callout)
+                            Text("Latest upstream  " + latest).font(.callout)
+                            if files.fileExists(atPath: manager.support.deletingLastPathComponent().appendingPathComponent("LaunchAgents/com.redshot.steamplay.guard.plist").path) {
+                                Text("Standalone Protium’s guard is configured. It can reset Steam’s per-game choices.").font(.callout).foregroundStyle(.secondary)
+                            }
+                            if !manager.protiumBuilds.isEmpty { Text("Staged releases  " + manager.protiumBuilds.joined(separator: ", ")).font(.callout) }
                         } else if engine == .bridgeplay {
                             Link("Bridgeplay by raymondchins and contributors", destination: URL(string: "https://github.com/raymondchins/Bridgeplay")!).font(.callout)
                             Text("Integration  " + BridgeplayBuild.upstream + "     Latest upstream  " + latest).font(.callout)
@@ -512,7 +548,13 @@ struct ManagerWindow: View {
                         if let error = manager.catalogErrors[engine] { Text(error).foregroundStyle(.secondary) }
                     }
                     Spacer()
-                    if engine == .hadron {
+                    if engine == .protium {
+                        Menu("Stage Release…") {
+                            ForEach(manager.protiumReleases, id: \.tag_name) { release in
+                                Button("Protium " + release.version) { manager.stageProtium(release) }
+                            }
+                        }.disabled(manager.busy != nil || manager.protiumReleases.isEmpty)
+                    } else if engine == .hadron {
                         VStack(alignment: .trailing, spacing: 6) {
                             Menu("Stage Release…") {
                                 ForEach(manager.hadronReleases, id: \.tag_name) { release in
@@ -612,7 +654,7 @@ struct ManagerWindow: View {
                         Button("Archive & Start Fresh…") { manager.recover(prefix, using: .archive) }
                     case .bridgeplay:
                         Button("Archive & Start Fresh…") { bridgeplayPrefix = prefix }
-                    case .hadron: EmptyView()
+                    case .hadron, .protium: EmptyView()
                     }
                 }.fixedSize().disabled(manager.busy != nil)
             }

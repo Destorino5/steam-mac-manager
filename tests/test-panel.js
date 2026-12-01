@@ -84,6 +84,21 @@ for (const form of Object.keys(FORMS)) {
         assert.equal(written.at(-1).opts, options);
         for (const other of [tool, ...rosetta, ...fex]) assert(!labels(rows(other)).includes('Bridgeplay Metal HUD'));
     }
+    for (const id of ['smm-proton-protium-latest', 'smm-proton-protium-0.6.2', 'smm-proton-protium-0.7.0']) {
+        const options = '--title "two words"';
+        const selected = rows(id, options);
+        assert.equal(labels(selected).filter(n => n.startsWith('Protium ')).length, 8);
+        assert(!labels(selected).some(n => n === 'MSync' || /^(Bridgeplay|Hadron) /.test(n)));
+        selected.find(n => n.props.label === 'Protium Metal HUD').props.onChange(true);
+        assert.equal(written.at(-1).opts, 'SMM_PROTIUM_HUD=1 ' + options);
+        rows(id, written.at(-1).opts).find(n => n.props.label === 'Protium Metal HUD').props.onChange(false);
+        assert.equal(written.at(-1).opts, options);
+        rows(id, written.at(-1).opts).find(n => n.props.label === 'Protium Steam overlay').props.onChange({ data: 'all' });
+        assert.equal(written.at(-1).opts, 'SMM_PROTIUM_OVERLAY=all ' + options);
+        for (const other of [...bridgeplay, ...hadronIDs, ...fex, ...rosetta]) {
+            assert(!labels(rows(other)).some(n => n.startsWith('Protium ')));
+        }
+    }
     const hadron = rows(hadronIDs[1]);
     assert.deepEqual(labels(hadron).filter(name => name.startsWith('Hadron ')).sort(), expected);
     assert(!labels(hadron).includes('MSync'));

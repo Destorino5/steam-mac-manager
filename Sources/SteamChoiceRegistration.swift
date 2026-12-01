@@ -42,7 +42,7 @@ struct SteamChoiceRegistration {
     func desired(hadronOnly: Bool = false) throws -> [SteamChoice] {
         let hadron = SteamChoice.hadron(try HadronVersions(config: config).staged())
         if hadronOnly { return hadron }
-        return try hadron + SteamChoice.crossOver(CrossOverRelease.available(in: config.support)) + SteamChoice.bridgeplay(BridgeplayBuild.staged(in: config.support))
+        return try hadron + SteamChoice.crossOver(CrossOverRelease.available(in: config.support)) + SteamChoice.bridgeplay(BridgeplayBuild.staged(in: config.support)) + SteamChoice.protium(ProtiumVersions(support: config.support).staged())
     }
 
     private func existing() throws -> [URL] {
@@ -136,6 +136,7 @@ struct SteamChoiceRegistration {
             if c.pin != nil { return 6 }
             if c.engine == .hadron { return 0 }
             if c.engine == .bridgeplay { return 4 }
+            if c.engine == .protium { return 5 }
             return c.preview ? 3 : 1
         }
         let lines = installed.sorted {
@@ -173,7 +174,7 @@ struct SteamChoiceRegistration {
             }
             guard installProvider || host == .manager else { throw ManagerError("Use Set Up Steam to install the SMM compatibility integration.") }
             let ready = try desired()
-            guard !ready.isEmpty || (host == .manager && enabled) else { throw ManagerError("Stage Hadron or Bridgeplay, or import CrossOver in Runtimes, then sync.") }
+            guard !ready.isEmpty || (host == .manager && enabled) else { throw ManagerError("Stage Protium, Hadron or Bridgeplay, or import CrossOver in Runtimes, then sync.") }
             let retired = try migration.registrations()
             let map = try migration.replacements(choices: ready, deployed: CrossOverRelease.available(in: config.support), oldHost: host)
             // Carry an alpha.8 pin across even if its package is temporarily unavailable.
@@ -184,7 +185,7 @@ struct SteamChoiceRegistration {
             }
             try CrossOverRelease.installLauncher(provider.payload.appendingPathComponent("crossover-run"), in: config.support)
             if offered.contains(where: { !$0.engine.isCrossOver }) { try config.installPanel() }
-            let disabled = try existing().filter { $0.lastPathComponent.hasPrefix("smm-proton-bridgeplay-") && !ids.contains($0.lastPathComponent) }
+            let disabled = try existing().filter { ($0.lastPathComponent.hasPrefix("smm-proton-bridgeplay-") || $0.lastPathComponent.hasPrefix("smm-proton-protium-")) && !ids.contains($0.lastPathComponent) }
             try SaveLocations.install(from: config.resources, in: config.support)
             try publish(offered, retire: disabled)
             try storeInventory(current: ready)

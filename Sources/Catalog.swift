@@ -18,7 +18,7 @@ enum Engine: String, CaseIterable, Identifiable {
         case .notProton: return "Use an activated CodeWeavers CrossOver or Preview app with the NotProton project’s game launcher and runtime files."
         case .hadron: return "Windows games on Apple Silicon"
         case .bridgeplay: return "Free WineCX engines for Apple Silicon. Choose a version or Latest in Steam."
-        case .protium: return "Download only in this alpha"
+        case .protium: return "Proton with FEX for Apple Silicon. Requires macOS 27 or later."
         }
     }
 
@@ -89,13 +89,13 @@ struct Release: Decodable {
         return recent.sorted { $0.version.compare($1.version, options: .numeric) == .orderedDescending }
     }
 
-    static func hadronReleases() async throws -> [Release] {
+    static func stageableReleases(_ engine: Engine = .hadron) async throws -> [Release] {
         struct Published: Decodable { let tag_name: String; let draft: Bool; let prerelease: Bool; let assets: [Asset] }
-        let bytes = try await metadata(.hadron, endpoint: "releases?per_page=20")
+        let bytes = try await metadata(engine, endpoint: "releases?per_page=20")
         let entries = try JSONDecoder().decode([Published].self, from: bytes)
         let releases = entries.filter { !$0.draft && !$0.prerelease }.map { Release(tag_name: $0.tag_name, assets: $0.assets) }
         return releases.filter {
-            $0.version.compare("0.4.0", options: .numeric) != .orderedAscending && (try? $0.package(for: .hadron)) != nil
+            $0.version.compare(engine == .protium ? ProtiumVersions.minimum : "0.4.0", options: .numeric) != .orderedAscending && (try? $0.package(for: engine)) != nil
         }.sorted { $0.version.compare($1.version, options: .numeric) == .orderedDescending }
     }
 

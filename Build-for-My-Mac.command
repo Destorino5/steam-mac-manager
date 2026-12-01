@@ -20,6 +20,10 @@ echo "Checking save handover in temporary test prefixes…"
 xcrun swiftc -D SMM_CHECK_LOCAL_SAVES -swift-version 5 -parse-as-library "${sources[@]}" \
     tests/{CoreChecks,HoloCureSaveChecks,LocalSaveChecks}.swift -o "$work/check-local-saves"
 "$work/check-local-saves"
+if [[ -f .build/provider-input.tar.gz ]]; then
+    echo "Building the Steam compatibility panel for this Mac…"
+    sh scripts/rebuild-kit-provider.sh
+fi
 if [[ -f .build/steam-provider/source.tar.gz && -f .build/crossover-import-source/selected/CrossOverImporter.swift && -f .build/bridgeplay-source/selected/BridgeplaySetup.swift ]]; then
     SMM_PROVIDER_BUILT=1 SMM_IMPORTER_SOURCES_READY=1 SMM_BRIDGEPLAY_SOURCES_READY=1 sh scripts/package.sh
 else

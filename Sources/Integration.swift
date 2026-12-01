@@ -126,7 +126,7 @@ struct Integration {
         guard type == .typeRegular else { throw ManagerError("Another settings file occupies " + plugin.path) }
         let data = try Data(contentsOf: plugin)
         let current = try Data(contentsOf: pluginSource)
-        guard try data == current || ["sha256:9a81d3dff50d6eb49c96a8af418e8bd5a82d751866b16d3cd6b2a453e54cf9c8", "sha256:a4c89d3da30a3ec875e2310b02d76cf16b58872c69151c937523510e66ccf599", "sha256:625a96009b4462f20bcab4434d30743436c98d2b716b0f88a66d3af65a40042c"].contains(Release.digest(plugin)) else {
+        guard try data == current || ["sha256:f40f8e809199db3ae6cf70947b4484c4fa1c5d00764ec13751faa86c8f1f263a", "sha256:9a81d3dff50d6eb49c96a8af418e8bd5a82d751866b16d3cd6b2a453e54cf9c8", "sha256:a4c89d3da30a3ec875e2310b02d76cf16b58872c69151c937523510e66ccf599", "sha256:625a96009b4462f20bcab4434d30743436c98d2b716b0f88a66d3af65a40042c"].contains(Release.digest(plugin)) else {
             throw ManagerError("The installed Hadron settings file has been edited. Its contents were kept.")
         }
         return data

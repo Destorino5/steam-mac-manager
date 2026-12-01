@@ -220,7 +220,7 @@ struct LocalGameSaves {
     private func sourceContents(_ family: SaveFamily, _ rules: [String]) throws -> Contents {
         let profile = try SaveLocations.profile(family, game: game)
         let local = try contents(in: profile, rules: rules, folder: holoFolder(in: profile))
-        guard game.id == HoloCureSaves.appID, family != .hadron, !hasProgress(local),
+        guard game.id == HoloCureSaves.appID, (family == .crossover || family == .bridgeplay), !hasProgress(local),
               let profile, profile.lastPathComponent.caseInsensitiveCompare("crossover") == .orderedSame else { return local }
         // An old WineCX profile can be empty while Steam already restored progress
         // to its separate physical steamuser directory. Import that copy read-only.
