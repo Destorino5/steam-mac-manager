@@ -17,7 +17,7 @@ import Foundation
             let choice = try SteamChoiceRegistration.Receipt.read(folder, verify: false).choice
             let env = ProcessInfo.processInfo.environment
             var sharing: LocalGameSaves?
-            if verb == "waitforexitandrun", let path = env["STEAM_COMPAT_DATA_PATH"], path.hasPrefix("/"),
+            if verb == "waitforexitandrun" || (verb == "runinprefix" && choice.engine != .hadron), let path = env["STEAM_COMPAT_DATA_PATH"], path.hasPrefix("/"),
                !path.split(separator: "/").contains("..") {
                 let base = URL(fileURLWithPath: path).standardizedFileURL
                 let id = base.lastPathComponent, expected = env["STEAM_COMPAT_APP_ID"] ?? ""

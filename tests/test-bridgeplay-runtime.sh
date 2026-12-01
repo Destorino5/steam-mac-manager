@@ -32,8 +32,8 @@ cp "$tmp/fex-runner" "$entry/run"
 cat > "$entry/smm-choice.json" <<'JSON'
 {"choice":{"engine":"bridgeplay","preview":false,"title":"SMM Bridgeplay WineCX Latest"},"hashes":{"compatibilitytool.vdf":"","toolmanifest.vdf":"","run":""}}
 JSON
-base="$tmp/Game Library/steamapps/compatdata/3590560"
-test "$(STEAM_COMPAT_DATA_PATH="$base" STEAM_COMPAT_APP_ID=3590560 "$entry/run" getcompatpath)" = "$base/smm-bridgeplay"
+base="$tmp/Game Library/steamapps/compatdata/2420510"
+test "$(STEAM_COMPAT_DATA_PATH="$base" STEAM_COMPAT_APP_ID=2420510 "$entry/run" getcompatpath)" = "$base/smm-bridgeplay"
 test ! -e "$base/pfx"
 # Start a Windows program through the registered entry without requiring a Steam account.
 python3 - "$entry/run" "$base" "$tmp" <<'PYWINE'
@@ -51,17 +51,21 @@ env = dict(os.environ, STEAM_COMPAT_DATA_PATH=str(base), STEAM_COMPAT_APP_ID=bas
            STEAM_COMPAT_INSTALL_PATH=str(install), STEAM_COMPAT_CLIENT_INSTALL_PATH=str(client))
 env["SteamAppId"] = base.name
 managed = base / "smm-bridgeplay"
+source = base / "smm-hadron/pfx/drive_c/users/steamuser/AppData/Local/HoloCure/save_n.dat"
+source.parent.mkdir(parents=True)
+source.write_text("Hadron checkpoint")
 try:
-    subprocess.run([entry, "runinprefix", "cmd.exe", "/d", "/c", r"echo SMM-WineCX>C:\smm-launch-check.txt"],
+    subprocess.run([entry, "runinprefix", "cmd.exe", "/d", "/c", r'type "%LOCALAPPDATA%\HoloCure\save_n.dat" > C:\smm-launch-check.txt'],
                    env=env, cwd=install, timeout=240, check=True)
-    assert (managed / "pfx/drive_c/smm-launch-check.txt").read_text().strip() == "SMM-WineCX"
+    assert (managed / "pfx/drive_c/smm-launch-check.txt").read_text().strip() == "Hadron checkpoint"
     assert not (base / "pfx").exists()
+    assert (base / "smm-local-saves/state.json").is_file()
 except Exception:
     log = managed / "bridgeplay-run.log"
     if log.is_file():
         print("\n".join(log.read_text(errors="replace").splitlines()[-60:]), flush=True)
     raise
-print("PASS WineCX ran Windows cmd.exe inside SMM's isolated prefix through the Steam entry")
+print("PASS real Windows cmd.exe read the incoming Hadron checkpoint during its first registered WineCX launch")
 PYWINE
 python3 - "$helper" "$store" <<'PYTEST'
 import fcntl, pathlib, subprocess, sys

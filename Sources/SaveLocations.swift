@@ -27,6 +27,10 @@ enum SaveFamily: String, Codable, CaseIterable {
 
 enum SaveLocations {
     static let revision = "d175aa02c064ec43f444bed427cc83c1e39e481f"
+    static func registrationMarker(_ support: URL) -> URL {
+        support.appendingPathComponent("Steam Mac Manager/local-save-runner-v1.ready")
+    }
+
     static func catalog(_ support: URL) -> URL {
         support.appendingPathComponent("Steam Mac Manager/Save Catalogs/" + revision)
     }

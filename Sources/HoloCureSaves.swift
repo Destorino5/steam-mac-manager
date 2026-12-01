@@ -194,7 +194,17 @@ struct HoloCureSaves {
         return true
     }
 
-    func isShared() throws -> Bool { try shared() != nil }
+    func isShared() throws -> Bool {
+        let appData = game.root.appendingPathComponent(hadronProfile.joined(separator: "/"))
+        for scope in scopes {
+            let parent = appData.appendingPathComponent(scope)
+            if (try? DefaultState.type(parent)) == .typeDirectory,
+               let folder = try named("HoloCure", in: parent), try DefaultState.type(folder) == .typeSymbolicLink {
+                return try shared() != nil
+            }
+        }
+        return false
+    }
 
     func disable() throws -> Bool {
         try requireGame()

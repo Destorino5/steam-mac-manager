@@ -194,6 +194,7 @@ struct SteamChoiceRegistration {
             try migration.stockDeclarations(restore: false)
             try migration.retire(retired)
             if state == nil { try Data("1\n".utf8).write(to: marker, options: .withoutOverwriting) }
+            try Data("1\n".utf8).write(to: SaveLocations.registrationMarker(config.support), options: .atomic)
             return ready.count
         }
     }

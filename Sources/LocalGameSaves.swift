@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 
@@ -147,15 +148,26 @@ struct LocalGameSaves {
     private func preserve(_ source: Contents, family: SaveFamily) throws {
         guard !source.isEmpty else { return }
         try SaveLocations.ensureDirectory(backupRoot)
-        let id = UUID().uuidString
-        let tmp = backupRoot.appendingPathComponent(".new-" + id)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let identity = SHA256.hash(data: try encoder.encode(snapshot(source))).map { String(format: "%02x", $0) }.joined()
+        var dest = backupRoot.appendingPathComponent(family.title + "-" + String(identity.prefix(16)))
+        if try DefaultState.type(dest) == .typeDirectory {
+            let matches = try source.allSatisfy { key, item in
+                let file = try SaveLocations.destination(key, in: dest, createParents: false)
+                return try DefaultState.type(file) == .typeRegular && Release.digest(file) == item.hash
+            }
+            if matches { return }
+            dest = backupRoot.appendingPathComponent(family.title + "-" + UUID().uuidString)
+        }
+        let tmp = backupRoot.appendingPathComponent(".new-" + UUID().uuidString)
         try SaveLocations.ensureDirectory(tmp)
         defer { try? files.removeItem(at: tmp) }
         for (key, file) in source {
             let dest = try SaveLocations.destination(key, in: tmp, createParents: true)
             try copy(file.url, to: dest, expected: file.hash)
         }
-        try DefaultState.move(tmp, to: backupRoot.appendingPathComponent(family.title + "-" + id))
+        try DefaultState.move(tmp, to: dest)
     }
 
     // Each replayed file must still contain either the recorded old bytes or the intended
@@ -217,15 +229,16 @@ struct LocalGameSaves {
         // A prior copy from SMM can be replaced. A distinct independent checkpoint gets
         // a readable backup before the first write, including when the player picks a source.
         if explicit || before != r.seen[family.rawValue] { try preserve(local, family: family) }
+        _ = try capture(local)
         r.pending = Pending(family: family, before: before, wanted: wanted)
         try save(r)
         try replay(&r)
     }
 
-    private func migrateLegacy() throws {
-        guard game.id == HoloCureSaves.appID else { return }
+    private func migrateLegacy() throws -> Bool {
+        guard game.id == HoloCureSaves.appID else { return false }
         let old = HoloCureSaves(game: game)
-        if try old.isShared() { _ = try old.disable() }
+        return try old.isShared() && old.disable()
     }
 
     private func seed(_ selected: SaveFamily, rules: [String], record r: inout Record) throws {
@@ -274,14 +287,26 @@ struct LocalGameSaves {
 
     func setSharing(from family: SaveFamily, enabled: Bool) throws {
         try locked {
+            var r = try read()
+            let rules = try patterns(r)
+            if !enabled { r.mode = .off; try save(r) }
             for tool in SaveFamily.allCases where try SaveLocations.profile(tool, game: game) != nil {
                 try DefaultState.requireIdleWine(tool.prefix(game.root))
             }
-            try migrateLegacy()
-            var r = try read()
-            let rules = try patterns(r)
+            let migrated = try migrateLegacy()
+            if migrated && r.current == nil { try seed(.crossover, rules: rules, record: &r) }
             if enabled && rules.isEmpty { throw ManagerError("Choose Add Save Folder first for this game.") }
-            try replay(&r)
+            if enabled, let pending = r.pending {
+                do { try replay(&r) } catch {
+                    // The player explicitly picked a source after an interrupted handover.
+                    // Materialise both journal snapshots before accepting the new choice.
+                    for saved in [pending.before, pending.wanted] where !saved.isEmpty {
+                        try preserve(saved.mapValues { SaveLocations.File(url: object($0), hash: $0) }, family: pending.family)
+                    }
+                    r.pending = nil
+                    try save(r)
+                }
+            } else { try replay(&r) }
             if enabled {
                 let source = try contents(family, rules)
                 guard hasProgress(source) else { throw ManagerError("This tool has no checkpoint in the selected locations yet.") }
@@ -321,15 +346,18 @@ struct LocalGameSaves {
         let rules = try patterns(initial)
         guard !rules.isEmpty else { return try play() }
         let enabled = initial.mode == .on || (initial.mode == .automatic && Self.automatic(in: support))
-        if !enabled && initial.current == nil && game.id != HoloCureSaves.appID { return try play() }
+        let legacy = game.id == HoloCureSaves.appID && (try? HoloCureSaves(game: game).isShared()) == true
+        if !enabled && !legacy && (initial.mode == .off || initial.current == nil) { return try play() }
         return try locked {
             var r = try read()
             let rules = try patterns(r)
-            try migrateLegacy()
-            try replay(&r)
+            let migrated = try migrateLegacy()
+            if migrated && r.current == nil { try seed(.crossover, rules: rules, record: &r) }
             let enabled = r.mode == .on || (r.mode == .automatic && Self.automatic(in: support))
             if !enabled {
+                if r.mode == .off && !migrated { return try play() }
                 if r.current != nil {
+                    try replay(&r)
                     try refreshLast(&r, rules: rules)
                     try distribute(&r, rules: rules)
                     r.current = nil; r.last = nil; r.seen = [:]
@@ -337,10 +365,18 @@ struct LocalGameSaves {
                 }
                 return try play()
             }
+            try replay(&r)
             try refreshLast(&r, rules: rules)
             try seed(family, rules: rules, record: &r)
             let wanted = r.current ?? [:]
-            if !wanted.isEmpty, try SaveLocations.profile(family, game: game) == nil {
+            let profile = try SaveLocations.profile(family, game: game)
+            let readyFile = family == .hadron ? ".hadron-prefix-ready" : "system.reg"
+            if !wanted.isEmpty, try profile == nil || DefaultState.type(family.prefix(game.root).appendingPathComponent(readyFile)) != .typeRegular {
+                // Steam Cloud may have created user folders before Wine's first boot.
+                // Save any incoming files before handing the prefix to its own initializer.
+                let preboot = try contents(family, rules)
+                if !preboot.isEmpty && snapshot(preboot) != wanted { try preserve(preboot, family: family) }
+                try save(r)
                 let status = try bootstrap()
                 guard status == 0 else { throw ManagerError("The \(family.title) prefix could not be initialized for sharing (exit \(status)).") }
             }
@@ -357,14 +393,16 @@ struct LocalGameSaves {
             try save(r)
             clearError()
             let status = try play()
-            if try SaveLocations.profile(family, game: game) != nil {
-                let live = try contents(family, rules)
-                if status == 0 || !live.isEmpty {
-                    r.current = try capture(live)
-                    r.seen[family.rawValue] = r.current
-                    try save(r); try collect(r)
+            do {
+                if try SaveLocations.profile(family, game: game) != nil {
+                    let live = try contents(family, rules)
+                    if status == 0 || !live.isEmpty {
+                        r.current = try capture(live)
+                        r.seen[family.rawValue] = r.current
+                        try save(r); try collect(r)
+                    }
                 }
-            }
+            } catch { recordError("The game exited. Its local save is still in " + family.title + ". " + error.localizedDescription) }
             return status
         }
     }

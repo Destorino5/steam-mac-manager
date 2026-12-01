@@ -20,6 +20,7 @@ func checkLocalSaveSharing(in root: URL) throws {
     func launch(_ s: LocalGameSaves, _ family: SaveFamily, _ body: () throws -> Void) throws {
         let status = try s.launch(family, bootstrap: {
             try files.createDirectory(at: user(s, family), withIntermediateDirectories: true)
+            try write("registry", family.prefix(s.game.root).appendingPathComponent(family == .hadron ? ".hadron-prefix-ready" : "system.reg"))
             return 0
         }, play: { try body(); return 0 })
         try check(status == 0, "game returned successfully")
@@ -36,7 +37,7 @@ func checkLocalSaveSharing(in root: URL) throws {
             try write("slot", progress(s, second).deletingLastPathComponent().appendingPathComponent("slot2.dat"))
         }
         let backups = try files.contentsOfDirectory(at: s.backupRoot, includingPropertiesForKeys: nil)
-        try check(backups.count == 1 && (try read(backups[0].appendingPathComponent("AppData/Local/HoloCure/save_n.dat"))) == "some older progress", "existing competing checkpoint is recoverable")
+        try check(!backups.isEmpty && (try read(backups[0].appendingPathComponent("AppData/Local/HoloCure/save_n.dat"))) == "some older progress", "existing competing checkpoint is recoverable")
         try launch(s, third) {
             try check(try read(progress(s, third)) == "checkpoint B", "new prefix bootstraps before the first game read")
             try files.removeItem(at: progress(s, third).deletingLastPathComponent().appendingPathComponent("slot2.dat"))

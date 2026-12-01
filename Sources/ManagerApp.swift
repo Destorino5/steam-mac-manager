@@ -21,6 +21,7 @@ private func requireSteamClosed() throws {
 @MainActor
 final class Manager: ObservableObject {
     @Published var automaticSaves = true
+    @Published var saveToolsNeedSync = false
     @Published var choicesEnabled = false
     @Published var host = SteamHost.absent
     @Published var checkingReleases = false
@@ -68,6 +69,7 @@ final class Manager: ObservableObject {
         automaticSaves = LocalGameSaves.automatic(in: support)
         choicesEnabled = steamChoices.enabled
         host = config.host
+        saveToolsNeedSync = choicesEnabled && host == .manager && !files.fileExists(atPath: SaveLocations.registrationMarker(support).path)
         let versions = HadronVersions(config: config)
         do {
             hadronBuilds = try versions.staged()
@@ -260,10 +262,13 @@ final class Manager: ObservableObject {
     func requireSteamQuit() throws { try requireSteamClosed() }
 
     func changeBridgeplayPrefix(_ prefix: GamePrefix) {
+        let sharing = LocalGameSaves(game: prefix.state, support: support)
         activity(prefix.isBridgeplayArchive ? "Restoring the Bridgeplay prefix…" : "Archiving the Bridgeplay prefix…") {
             try requireSteamClosed()
             try await Task.detached {
-                if prefix.isBridgeplayArchive { try prefix.restoreBridgeplay() } else { try prefix.archiveBridgeplay() }
+                try sharing.locked {
+                    if prefix.isBridgeplayArchive { try prefix.restoreBridgeplay() } else { try prefix.archiveBridgeplay() }
+                }
             }.value
             return prefix.isBridgeplayArchive ? "Bridgeplay will use the restored prefix on its next launch." :
                 "The previous Bridgeplay prefix is available under Archived Bridgeplay. The next launch creates a fresh prefix."
@@ -277,9 +282,10 @@ final class Manager: ObservableObject {
         picker.canCreateDirectories = true
         picker.prompt = "Back Up Here"
         guard picker.runModal() == .OK, let folder = picker.url else { return }
+        let sharing = LocalGameSaves(game: prefix.state, support: support)
         activity("Backing up app \(prefix.appID)…") {
             try self.requireSteamQuit()
-            let copy = try await Task.detached { try prefix.backup(to: folder) }.value
+            let copy = try await Task.detached { try sharing.locked { try prefix.backup(to: folder) } }.value
             NSWorkspace.shared.activateFileViewerSelecting([copy])
             return nil
         }
@@ -293,6 +299,11 @@ final class Manager: ObservableObject {
             guard NSPasteboard.general.setString(report, forType: .string) else { throw ManagerError("Could not copy the switch report.") }
             return "Switch report copied. It includes the translator settings, module fingerprints and launch outcomes."
         }
+    }
+
+    func upgradeSaveToolsIfReady() {
+        guard saveToolsNeedSync, busy == nil, (try? requireSteamQuit()) != nil else { return }
+        syncSteamChoices(setup: true)
     }
 
     func setAutomaticSaves(_ enabled: Bool) {
@@ -354,10 +365,10 @@ final class Manager: ObservableObject {
                     return action == .share ? "All managed tools can now use the checkpoint from " + family.title + "." :
                         "Sharing is stopped for this game. Its initialized tools have independent saves."
                 case .archive:
-                    let archive = try prefix.state.startFresh()
+                    let archive = try LocalGameSaves(game: prefix.state, support: check.support).locked { try prefix.state.startFresh() }
                     return "Default is archived in \(archive.lastPathComponent). Reopen Steam and select the same CrossOver variant."
                 case .restore, .finish:
-                    try prefix.state.resumeOrRestore(prefix.url)
+                    try LocalGameSaves(game: prefix.state, support: check.support).locked { try prefix.state.resumeOrRestore(prefix.url) }
                     return "Prefix operation complete."
                 case .fex:
                     switch try check.repair() {
@@ -407,7 +418,7 @@ struct ManagerWindow: View {
             .toolbar { Button { manager.refresh() } label: { Label("Refresh local status", systemImage: "arrow.clockwise") } }
         }
         .frame(minWidth: 700, minHeight: 430)
-        .onAppear { manager.refresh(); if manager.releases.isEmpty { manager.checkReleases() } }
+        .onAppear { manager.refresh(); manager.upgradeSaveToolsIfReady(); if manager.releases.isEmpty { manager.checkReleases() } }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in manager.refresh() }
         .alert("Steam Mac Manager", isPresented: Binding(get: { manager.message != nil }, set: { if !$0 { manager.message = nil } })) {
             Button("OK") { manager.message = nil }
@@ -537,6 +548,10 @@ struct ManagerWindow: View {
     }
 
     @ViewBuilder private var prefixList: some View {
+        if manager.saveToolsNeedSync {
+            Text("Quit Steam and sync the registered tools to enable local save sharing in this installation.")
+            Button("Sync Steam Compatibility Tools") { manager.syncSteamChoices(setup: true) }.disabled(manager.busy != nil)
+        }
         Toggle("Share local saves across compatibility tools by default",
                isOn: Binding(get: { manager.automaticSaves }, set: { manager.setAutomaticSaves($0) }))
         Text("Supported games carry their checkpoint to the next tool on this Mac. Each game can opt out in Save Sharing.")
