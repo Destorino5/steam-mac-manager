@@ -3,20 +3,18 @@ import Foundation
 
 struct GamePrefix: Identifiable {
     let appID: String
-    let label: String
+    let family: SaveFamily
     let url: URL
     let state: DefaultState
     var archivePhase: DefaultState.Phase? = nil
     var id: String { url.path }
-    var saveFamily: SaveFamily? {
-        switch label {
-        case "Default": return .crossover
-        case "Hadron (managed)": return .hadron
-        case "Bridgeplay (managed)": return .bridgeplay
-        default: return nil
-        }
+    var saveFamily: SaveFamily? { archivePhase == nil ? family : nil }
+    var isBridgeplayArchive: Bool { family == .bridgeplay && archivePhase == .archived }
+    var label: String {
+        let name = family == .crossover ? "Crossover" : family.title
+        if archivePhase != nil { return "Archived " + name }
+        return family == .crossover ? name : name + " (managed)"
     }
-    var isBridgeplayArchive: Bool { label == "Archived Bridgeplay" }
 
     static func libraries(in steam: URL) -> [URL] {
         var urls = [steam]
@@ -42,25 +40,25 @@ struct GamePrefix: Identifiable {
             guard !appID.isEmpty, appID.utf8.allSatisfy({ (48...57).contains($0) }) else { return [] }
             let dir = root.appendingPathComponent(appID)
             let state = DefaultState(root: dir)
-            var entries = [("Default", "pfx"), ("Hadron (managed)", "smm-hadron/pfx"), ("Bridgeplay (managed)", "smm-bridgeplay/pfx")].compactMap { label, path -> GamePrefix? in
-                let url = dir.appendingPathComponent(path)
+            var entries = SaveFamily.allCases.compactMap { family -> GamePrefix? in
+                let url = family.prefix(dir)
                 var directory: ObjCBool = false
                 let hasPrefix = files.fileExists(atPath: url.path, isDirectory: &directory) && directory.boolValue
-                let hasState = label == "Default" && DefaultState.names.dropFirst().contains { files.fileExists(atPath: dir.appendingPathComponent($0).path) }
+                let hasState = family == .crossover && DefaultState.names.dropFirst().contains { files.fileExists(atPath: dir.appendingPathComponent($0).path) }
                 guard hasPrefix || hasState else { return nil }
-                return GamePrefix(appID: appID, label: label, url: url, state: state)
+                return GamePrefix(appID: appID, family: family, url: url, state: state)
             }
             let bpArchives = dir.appendingPathComponent("smm-bridgeplay-archives")
             if (try? DefaultState.type(bpArchives)) == .typeDirectory {
                 let stored = (try? files.contentsOfDirectory(at: bpArchives, includingPropertiesForKeys: nil)) ?? []
                 for archive in stored.sorted(by: { $0.path < $1.path }) where UUID(uuidString: archive.lastPathComponent) != nil {
                     if (try? DefaultState.type(archive)) == .typeDirectory {
-                        entries.append(GamePrefix(appID: appID, label: "Archived Bridgeplay", url: archive, state: state))
+                        entries.append(GamePrefix(appID: appID, family: .bridgeplay, url: archive, state: state, archivePhase: .archived))
                     }
                 }
             }
             for (folder, archive) in (try? state.archives()) ?? [] {
-                entries.append(GamePrefix(appID: appID, label: "Archived Default", url: folder, state: state, archivePhase: archive.phase))
+                entries.append(GamePrefix(appID: appID, family: .crossover, url: folder, state: state, archivePhase: archive.phase))
             }
             return entries
         }
@@ -100,13 +98,13 @@ struct GamePrefix: Identifiable {
     }
 
     func backup(to folder: URL) throws -> URL {
-        if label == "Bridgeplay (managed)" { return try withBridgeplayOffline { try copyPrefix(to: folder, materialiseSave: false) } }
+        if saveFamily == .bridgeplay { return try withBridgeplayOffline { try copyPrefix(to: folder, materialiseSave: false) } }
         if appID == HoloCureSaves.appID, archivePhase == nil {
             return try state.offline(includeHadron: true) {
                 let parent = folder.resolvingSymlinksInPath().standardizedFileURL.path
                 let live = state.root.resolvingSymlinksInPath().standardizedFileURL.path
                 guard parent != live, !parent.hasPrefix(live + "/") else { throw ManagerError("Choose a backup folder outside both HoloCure prefixes.") }
-                return try copyPrefix(to: folder, materialiseSave: label == "Hadron (managed)")
+                return try copyPrefix(to: folder, materialiseSave: saveFamily == .hadron)
             }
         }
         return try copyPrefix(to: folder, materialiseSave: false)
@@ -118,8 +116,7 @@ struct GamePrefix: Identifiable {
         guard parent.path != source.path, !parent.path.hasPrefix(source.path + "/") else {
             throw ManagerError("Choose a backup folder outside the prefix.")
         }
-        let family = label == "Bridgeplay (managed)" ? "bridgeplay" : (label == "Hadron (managed)" ? "hadron" : "default")
-        let name = "\(appID)-\(family)-" + UUID().uuidString
+        let name = "\(appID)-\(family.rawValue)-" + UUID().uuidString
         let staging = parent.appendingPathComponent("." + name)
         let destination = parent.appendingPathComponent(name)
         defer { try? files.removeItem(at: staging) }

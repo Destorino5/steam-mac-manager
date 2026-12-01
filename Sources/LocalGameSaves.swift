@@ -30,6 +30,52 @@ struct LocalGameSaves {
     var objects: URL { store.appendingPathComponent("Objects") }
     var backupRoot: URL { store.appendingPathComponent("Backups") }
 
+    struct PreviousSave: Identifiable {
+        let family: SaveFamily
+        let folder: URL
+        let date: Date?
+        var id: URL { folder }
+    }
+
+    func previousSaves() throws -> [PreviousSave] {
+        var result = [PreviousSave]()
+        func append(_ family: SaveFamily, _ folder: URL) throws {
+            let attributes = try files.attributesOfItem(atPath: folder.path)
+            result.append(PreviousSave(family: family, folder: folder, date: attributes[.creationDate] as? Date ?? attributes[.modificationDate] as? Date))
+        }
+        if try DefaultState.type(game.root) == .typeDirectory, try DefaultState.type(store) == .typeDirectory,
+           try DefaultState.type(backupRoot) == .typeDirectory {
+            for folder in try files.contentsOfDirectory(at: backupRoot, includingPropertiesForKeys: nil, options: .skipsHiddenFiles) {
+                let parts = folder.lastPathComponent.split(separator: "-", maxSplits: 1)
+                guard parts.count == 2, let family = SaveFamily.allCases.first(where: { $0.title == String(parts[0]) }),
+                      (parts[1].count == 16 && parts[1].allSatisfy({ $0.isHexDigit })) || UUID(uuidString: String(parts[1])) != nil,
+                      try DefaultState.type(folder) == .typeDirectory else { continue }
+                try append(family, folder)
+            }
+        }
+        // Earlier HoloCure sharing kept each tool's save directly in a dated archive.
+        if game.id == HoloCureSaves.appID, try DefaultState.type(game.archiveLibrary) == .typeDirectory,
+           try DefaultState.type(game.archiveRoot) == .typeDirectory {
+            for archive in try files.contentsOfDirectory(at: game.archiveRoot, includingPropertiesForKeys: nil) {
+                guard archive.lastPathComponent.hasPrefix("HoloCure-"), UUID(uuidString: String(archive.lastPathComponent.suffix(36))) != nil,
+                      try DefaultState.type(archive) == .typeDirectory else { continue }
+                for (family, name) in [(SaveFamily.crossover, "Default"), (.hadron, "Hadron")] {
+                    let folder = archive.appendingPathComponent(name)
+                    guard try DefaultState.type(folder) == .typeDirectory else { continue }
+                    let entries = try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+                    guard let save = entries.first(where: { $0.lastPathComponent.caseInsensitiveCompare("save_n.dat") == .orderedSame }),
+                          try DefaultState.type(save) == .typeRegular,
+                          ((try files.attributesOfItem(atPath: save.path)[.size] as? NSNumber)?.uint64Value ?? 0) > 0 else { continue }
+                    try append(family, folder)
+                }
+            }
+        }
+        return result.sorted {
+            let a = $0.date ?? .distantPast, b = $1.date ?? .distantPast
+            return a == b ? $0.folder.path < $1.folder.path : a > b
+        }
+    }
+
     private static func defaultsFile(_ support: URL) -> URL {
         support.appendingPathComponent("Steam Mac Manager/disable-default-save-sharing")
     }

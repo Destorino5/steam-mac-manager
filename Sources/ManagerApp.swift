@@ -293,11 +293,11 @@ final class Manager: ObservableObject {
 
     func copySwitchReport(_ prefix: GamePrefix) {
         let check = FEXCheck(game: prefix.state, support: support)
-        activity("Checking the two prefixes…") {
-            let report = await Task.detached { check.report(archive: prefix.archivePhase == .archived ? prefix.url : nil) }.value
+        activity("Checking game prefixes…") {
+            let report = await Task.detached { check.report(archive: prefix.family == .crossover && prefix.archivePhase == .archived ? prefix.url : nil) }.value
             NSPasteboard.general.clearContents()
             guard NSPasteboard.general.setString(report, forType: .string) else { throw ManagerError("Could not copy the switch report.") }
-            return "Switch report copied. It includes the translator settings, module fingerprints and launch outcomes."
+            return "Switch report copied. It includes launch outcomes, translator settings and available local save details."
         }
     }
 
@@ -331,15 +331,15 @@ final class Manager: ObservableObject {
     }
 
     enum Recovery: String {
-        case archive = "Archive Default & Start Fresh", restore = "Restore Archive"
+        case archive = "Archive & Start Fresh", restore = "Restore Archive"
         case finish = "Finish Interrupted Operation", fex = "Repair CrossOver FEX"
         case share = "Share From This Tool", unshare = "Stop Sharing"
         var detail: String {
             switch self {
             case .share: return "Use this tool’s local checkpoint for CrossOver, Hadron and Bridgeplay. SMM keeps a backup of differing independent saves before replacing them. Quit Steam and the game first."
             case .unshare: return "Each initialized tool receives a physical copy of the current checkpoint. Future progress stays with that tool. This game stays opted out until you enable sharing again."
-            case .archive: return "The app moves this game's Default prefix and NotProton records, including its launch log, into a dated archive. CrossOver creates a fresh prefix on its next launch. Local-only saves stay in the archive. Wait for Steam Cloud to finish, then quit Steam."
-            case .restore: return "The app returns this archive's prefix, local saves and NotProton records to Default. If a new Default already exists, archive it first."
+            case .archive: return "The app moves this game’s Crossover prefix and NotProton records, including its launch log, into a dated archive. CrossOver creates a fresh prefix on its next launch. Local-only saves stay in the archive. Wait for Steam Cloud to finish, then quit Steam."
+            case .restore: return "The app returns this archive's prefix, local saves and NotProton records to Crossover. If a new Crossover prefix already exists, archive it first."
             case .finish: return "The app completes the moves recorded for this game. Quit Steam before continuing."
             case .fex: return "The app checks the translator settings against this build’s local CrossOver template. If it recognises the mismatched translator settings, it backs up system.reg and corrects the affected settings. A build that requires a missing DLL can use its own verified copy."
             }
@@ -366,7 +366,7 @@ final class Manager: ObservableObject {
                         "Sharing is stopped for this game. Its initialized tools have independent saves."
                 case .archive:
                     let archive = try LocalGameSaves(game: prefix.state, support: check.support).locked { try prefix.state.startFresh() }
-                    return "Default is archived in \(archive.lastPathComponent). Reopen Steam and select the same CrossOver variant."
+                    return "The Crossover prefix is archived in \(archive.lastPathComponent). Reopen Steam and select the same CrossOver variant."
                 case .restore, .finish:
                     try LocalGameSaves(game: prefix.state, support: check.support).locked { try prefix.state.resumeOrRestore(prefix.url) }
                     return "Prefix operation complete."
@@ -392,6 +392,7 @@ enum Pane: String, CaseIterable, Identifiable {
 
 struct ManagerWindow: View {
     @State private var bridgeplayPrefix: GamePrefix?
+    @State private var historyFor: GamePrefix?
     @StateObject private var manager = Manager()
     @State private var removingChoices = false
     @State private var pane: Pane? = .status
@@ -423,6 +424,9 @@ struct ManagerWindow: View {
         .alert("Steam Mac Manager", isPresented: Binding(get: { manager.message != nil }, set: { if !$0 { manager.message = nil } })) {
             Button("OK") { manager.message = nil }
         } message: { Text(manager.message ?? "") }
+        .sheet(item: $historyFor) { prefix in
+            PreviousSavesView(sharing: LocalGameSaves(game: prefix.state, support: manager.support))
+        }
         .confirmationDialog(bridgeplayPrefix?.isBridgeplayArchive == true ? "Restore this Bridgeplay prefix?" : "Archive this Bridgeplay prefix and start fresh?",
                             isPresented: Binding(get: { bridgeplayPrefix != nil }, set: { if !$0 { bridgeplayPrefix = nil } }),
                             presenting: bridgeplayPrefix) { prefix in
@@ -559,58 +563,104 @@ struct ManagerWindow: View {
         if manager.prefixes.isEmpty { Text("Steam game prefixes appear after a Windows game first runs. Connect any external Steam library, then refresh.").foregroundStyle(.secondary) }
         ForEach(manager.prefixes) { prefix in
             GroupBox {
-                HStack {
-                    VStack(alignment: .leading) {
-                        Text("App \(prefix.appID) · \(prefix.label)").font(.headline)
-                        if prefix.saveFamily != nil {
-                            let sharing = LocalGameSaves(game: prefix.state, support: manager.support)
-                            let record = (try? sharing.read()) ?? LocalGameSaves.Record()
-                            let mode = record.mode
-                            let covered = (try? sharing.patterns(record).isEmpty) == false
-                            Text(mode == .off ? "Local save sharing stopped" : !covered ? "No catalogued save folder · Choose Add Save Folder in Save Sharing" : mode == .on ? "Local save sharing enabled" :
-                                 (manager.automaticSaves ? "Local saves follow the sharing default (on)" : "Local saves follow the sharing default (off)"))
-                                .font(.caption).foregroundStyle(.secondary)
-                            if let problem = sharing.lastError() { Text(problem).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
-                        }
-                        Text(prefix.url.path).lineLimit(2).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("App \(prefix.appID) · \(prefix.label)").font(.headline)
+                    if prefix.saveFamily != nil {
+                        let sharing = LocalGameSaves(game: prefix.state, support: manager.support)
+                        let record = (try? sharing.read()) ?? LocalGameSaves.Record()
+                        let mode = record.mode
+                        let covered = (try? sharing.patterns(record).isEmpty) == false
+                        Text(mode == .off ? "Local save sharing stopped" : !covered ? "No catalogued save folder · Choose Add Save Folder in Save Sharing" : mode == .on ? "Local save sharing enabled" :
+                             (manager.automaticSaves ? "Uses global save sharing (on)" : "Uses global save sharing (off)"))
+                            .font(.caption).foregroundStyle(.secondary)
+                        if let problem = sharing.lastError() { Text(problem).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
                     }
-                    Spacer()
-                    Button("Reveal") {
-                        NSWorkspace.shared.activateFileViewerSelecting([files.fileExists(atPath: prefix.url.path) ? prefix.url : prefix.state.root])
-                    }
-                    if prefix.isBridgeplayArchive {
-                        Button("Restore Archive…") { bridgeplayPrefix = prefix }.disabled(manager.busy != nil)
-                    } else if let phase = prefix.archivePhase {
-                        let action: Manager.Recovery = phase == .archived ? .restore : .finish
-                        if phase == .archived {
-                            Button("Copy Switch Report") { manager.copySwitchReport(prefix) }.disabled(manager.busy != nil)
-                        }
-                        Button(action.rawValue + "…") { manager.recover(prefix, using: action) }.disabled(manager.busy != nil)
-                    } else {
-                        Button("Back Up…") { manager.backup(prefix) }.disabled(manager.busy != nil || !files.fileExists(atPath: prefix.url.path))
-                        Menu("Save Sharing") {
-                            Button("Share From This Tool…") { manager.recover(prefix, using: .share) }
-                            Button("Stop Sharing…") { manager.recover(prefix, using: .unshare) }
-                            Button("Add Save Folder…") { manager.addSaveFolder(prefix) }
-                            let saved = LocalGameSaves(game: prefix.state, support: manager.support).backupRoot
-                            if files.fileExists(atPath: saved.path) {
-                                Button("Reveal Previous Saves") { NSWorkspace.shared.activateFileViewerSelecting([saved]) }
-                            }
-                        }.fixedSize().disabled(manager.busy != nil)
-                        if prefix.label == "Bridgeplay (managed)" {
-                            Button("Archive & Start Fresh…") { bridgeplayPrefix = prefix }.disabled(manager.busy != nil)
-                        } else {
-                            Menu("Game State") {
-                                Button("Copy Switch Report") { manager.copySwitchReport(prefix) }
-                                if prefix.label == "Default" {
-                                    Button("Repair CrossOver FEX…") { manager.recover(prefix, using: .fex) }
-                                    Button("Archive Default & Start Fresh…") { manager.recover(prefix, using: .archive) }
-                                }
-                            }.fixedSize().disabled(manager.busy != nil)
-                        }
-                    }
-                }.padding(5)
+                    Text(prefix.url.path).lineLimit(2).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    prefixControls(prefix)
+                }.padding(5).frame(maxWidth: .infinity, alignment: .leading)
             }
+        }
+    }
+
+    private func prefixControls(_ prefix: GamePrefix) -> some View {
+        HStack(spacing: 8) {
+            Button("Reveal") {
+                NSWorkspace.shared.activateFileViewerSelecting([files.fileExists(atPath: prefix.url.path) ? prefix.url : prefix.state.root])
+            }
+            if prefix.isBridgeplayArchive {
+                Button("Restore Archive…") { bridgeplayPrefix = prefix }.disabled(manager.busy != nil)
+            } else if let phase = prefix.archivePhase {
+                let action: Manager.Recovery = phase == .archived ? .restore : .finish
+                if phase == .archived {
+                    Button("Copy Switch Report") { manager.copySwitchReport(prefix) }.disabled(manager.busy != nil)
+                }
+                Button(action.rawValue + "…") { manager.recover(prefix, using: action) }.disabled(manager.busy != nil)
+            } else {
+                Button("Back Up…") { manager.backup(prefix) }.disabled(manager.busy != nil || !files.fileExists(atPath: prefix.url.path))
+                Menu("Save Sharing") {
+                    Button("Share From This Tool…") { manager.recover(prefix, using: .share) }
+                    Button("Stop Sharing…") { manager.recover(prefix, using: .unshare) }
+                    Button("Add Save Folder…") { manager.addSaveFolder(prefix) }
+                    Divider()
+                    Button("Reveal Previous Saves") { historyFor = prefix }
+                }.fixedSize().disabled(manager.busy != nil)
+                Menu("Game State") {
+                    Button("Copy Switch Report") { manager.copySwitchReport(prefix) }
+                    switch prefix.family {
+                    case .crossover:
+                        Button("Repair CrossOver FEX…") { manager.recover(prefix, using: .fex) }
+                        Button("Archive & Start Fresh…") { manager.recover(prefix, using: .archive) }
+                    case .bridgeplay:
+                        Button("Archive & Start Fresh…") { bridgeplayPrefix = prefix }
+                    case .hadron: EmptyView()
+                    }
+                }.fixedSize().disabled(manager.busy != nil)
+            }
+        }.controlSize(.regular)
+    }
+}
+
+private struct PreviousSavesView: View {
+    let sharing: LocalGameSaves
+    @Environment(\.dismiss) private var dismiss
+    @State private var saves: [LocalGameSaves.PreviousSave] = []
+    @State private var loading = true
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Previous Saves · App \(sharing.game.id)").font(.headline)
+            if loading {
+                ProgressView()
+            } else if !saves.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(saves) { save in
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(save.family.title).fontWeight(.medium)
+                                    if let date = save.date { Text(date.formatted(date: .abbreviated, time: .standard)).font(.caption) }
+                                    Text(save.folder.path).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                                }
+                                Spacer()
+                                Button("Open in Finder") {
+                                    if !NSWorkspace.shared.open(save.folder) { problem = "Finder could not open this folder. Reopen Previous Saves to refresh the list." }
+                                }
+                            }
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(height: min(CGFloat(saves.count) * 100, 260))
+            } else if problem == nil {
+                Text("SMM hasn’t found a previous save for this game. It keeps a copy when sharing replaces different progress.")
+            }
+            if let problem { Text(problem).foregroundStyle(.secondary).textSelection(.enabled) }
+            HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }
+        }
+        .padding(20).frame(width: 500, alignment: .leading)
+        .task {
+            do { saves = try await Task.detached { try sharing.previousSaves() }.value }
+            catch { problem = "Could not read previous saves. " + error.localizedDescription }
+            loading = false
         }
     }
 }

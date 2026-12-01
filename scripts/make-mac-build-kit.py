@@ -32,6 +32,31 @@ def require_source(archive, member, path):
         raise ValueError(f"The app was built from a different {path}. Use the matching Apple Silicon ZIP.")
 
 
+def provider_source(data):
+    # This shell patch is applied by package.sh after compilation. The dylib's
+    # source and build inputs must still match before reusing the native provider.
+    patch = root / "Provider/crossover-prefix.patch"
+    member = "smm/Provider/" + patch.name
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+        require_source(archive, "smm/scripts/prepare-provider.sh", "scripts/prepare-provider.sh")
+        for path in sorted((root / "Provider").glob("*")):
+            if path != patch:
+                require_source(archive, "smm/Provider/" + path.name, path)
+        launcher = tar_bytes(archive, "dylib/feats/compat_run.sh")
+        updated = patch.read_bytes()
+        if tar_bytes(archive, member) == updated:
+            return data, launcher
+        result = io.BytesIO()
+        with tarfile.open(fileobj=result, mode="w:gz") as output:
+            for entry in archive:
+                if entry.name == member:
+                    entry.size = len(updated)
+                    output.addfile(entry, io.BytesIO(updated))
+                else:
+                    output.addfile(entry, archive.extractfile(entry) if entry.isfile() else None)
+        return result.getvalue(), launcher
+
+
 def write_entry(package, path, data, mode=0o644):
     entry = zipfile.ZipInfo(f"{folder}/{path}")
     entry.create_system = 3
@@ -53,12 +78,9 @@ try:
     with zipfile.ZipFile(args.app_zip) as release, zipfile.ZipFile(staging, "w", zipfile.ZIP_DEFLATED) as package:
         for path in sorted(inputs):
             package.write(path, folder + "/" + str(path.relative_to(root)))
-        source = release.read(provider + "source.tar.gz")
-        with tarfile.open(fileobj=io.BytesIO(source), mode="r:gz") as archive:
-            for path in sorted((root / "Provider").glob("*")):
-                require_source(archive, "smm/Provider/" + path.name, path)
-            raw_launcher = tar_bytes(archive, "dylib/feats/compat_run.sh")
-        for name in ["COPYING", "NOTICE.md", "source.tar.gz", "profile.json", "notproton.dylib"]:
+        source, raw_launcher = provider_source(release.read(provider + "source.tar.gz"))
+        write_entry(package, ".build/steam-provider/source.tar.gz", source)
+        for name in ["COPYING", "NOTICE.md", "profile.json", "notproton.dylib"]:
             write_entry(package, ".build/steam-provider/" + name, release.read(provider + name),
                         0o755 if name == "notproton.dylib" else 0o644)
         # package.sh applies the SMM prefix changes to this original exactly once.

@@ -115,7 +115,7 @@ func image(_ fill: UInt8) -> Data {
         }
         try check(GamePrefix.libraries(in: steam).map(\.path) == [steam.path, external.path], "external library discovery")
         let prefixes = GamePrefix.list(in: external)
-        try check(prefixes.map(\.label) == ["Default", "Hadron (managed)"], "prefix enumeration")
+        try check(prefixes.map(\.label) == ["Crossover", "Hadron (managed)"], "prefix enumeration")
         let backup = try prefixes[1].backup(to: root)
         try check(try String(contentsOf: backup.appendingPathComponent("save"), encoding: .utf8) == "save smm-hadron/pfx", "backup contents")
         try check(rejects { _ = try prefixes[0].backup(to: prefixes[0].url) }, "recursive backup refused")

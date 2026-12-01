@@ -10,7 +10,7 @@
 +on run argv
 +  set options to {"Cancel", "Open Steam Mac Manager"}
 +  if item 2 of argv is not "" then set options to {"Cancel", item 2 of argv, "Open Steam Mac Manager"}
-+  set details to "To start a fresh prefix for app " & item 3 of argv & ", quit Steam, then open Prefixes in Steam Mac Manager. Choose Game State → Archive Default & Start Fresh. The archive keeps your current prefix and local saves."
++  set details to "To start a fresh prefix for app " & item 3 of argv & ", quit Steam, then open Prefixes in Steam Mac Manager. On the Crossover row, choose Game State → Archive & Start Fresh. The archive keeps your current prefix and local saves."
 +  return button returned of (display dialog details with title (item 1 of argv) buttons options default button "Open Steam Mac Manager" cancel button "Cancel" with icon caution)
 +end run
 +SMM_REBUILD

@@ -126,7 +126,7 @@ struct DefaultState {
                 throw ManagerError("Finish the pending prefix operation in Prefixes first.")
             }
             let names = try Self.names.filter { try has($0, in: root) }
-            guard !names.isEmpty else { throw ManagerError("There is no Default state to archive.") }
+            guard !names.isEmpty else { throw ManagerError("There is no Crossover state to archive.") }
             try HoloCureSaves(game: self).detachIfShared()
             try files.createDirectory(at: archiveRoot, withIntermediateDirectories: true)
             let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
@@ -151,7 +151,7 @@ struct DefaultState {
                     throw ManagerError("Finish the pending prefix operation first.")
                 }
                 guard try !Self.names.contains(where: { try has($0, in: root) }) else {
-                    throw ManagerError("Archive the current Default state first. Both copies can then be kept.")
+                    throw ManagerError("Archive the current Crossover state first. Both copies can then be kept.")
                 }
                 record.phase = .restoring
                 try record.save(in: folder)

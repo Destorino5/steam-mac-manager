@@ -26,6 +26,9 @@ func checkLocalSaveSharing(in root: URL) throws {
         try check(status == 0, "game returned successfully")
     }
 
+    let untouched = make("unplayed")
+    try check(try untouched.previousSaves().isEmpty && DefaultState.type(untouched.game.root) == nil, "opening empty history creates no folders")
+
     for (index, first) in SaveFamily.allCases.enumerated() {
         let s = make("first-" + first.rawValue)
         let second = SaveFamily.allCases[(index + 1) % 3], third = SaveFamily.allCases[(index + 2) % 3]
@@ -36,8 +39,8 @@ func checkLocalSaveSharing(in root: URL) throws {
             try write("checkpoint B", progress(s, second))
             try write("slot", progress(s, second).deletingLastPathComponent().appendingPathComponent("slot2.dat"))
         }
-        let backups = try files.contentsOfDirectory(at: s.backupRoot, includingPropertiesForKeys: nil)
-        try check(!backups.isEmpty && (try read(backups[0].appendingPathComponent("AppData/Local/HoloCure/save_n.dat"))) == "some older progress", "existing competing checkpoint is recoverable")
+        let backups = try s.previousSaves()
+        try check(backups.count == 1 && backups[0].family == second && (try read(backups[0].folder.appendingPathComponent("AppData/Local/HoloCure/save_n.dat"))) == "some older progress", "history opens the displaced checkpoint from each family")
         try launch(s, third) {
             try check(try read(progress(s, third)) == "checkpoint B", "new prefix bootstraps before the first game read")
             try files.removeItem(at: progress(s, third).deletingLastPathComponent().appendingPathComponent("slot2.dat"))
@@ -105,8 +108,22 @@ func checkLocalSaveSharing(in root: URL) throws {
         try write("51 coins", progress(split, .hadron))
     }
     try launch(split, .crossover) { try check(try read(progress(split, .crossover)) == "51 coins", "Hadron changes return to CrossOver FEX") }
-    let originals = try files.contentsOfDirectory(at: split.backupRoot, includingPropertiesForKeys: nil)
-    try check(originals.contains { (try? read($0.appendingPathComponent(local + "/save_n.dat"))) == "20 coins" }, "Hadron's displaced 20 coins remain recoverable")
+    let old = split.game.archiveRoot.appendingPathComponent("HoloCure-2026-11-30T10-00-00Z-" + UUID().uuidString)
+    try write("legacy", old.appendingPathComponent("Default/SAVE_N.DAT"))
+    try write("marker", old.appendingPathComponent("Hadron/steam_autocloud.vdf"))
+    try write("unpublished", split.backupRoot.appendingPathComponent(".new-pending/save_n.dat"))
+    try write("registry backup", split.game.archiveRoot.appendingPathComponent("FEX-registry-backup/system.reg"))
+    try files.createSymbolicLink(at: split.backupRoot.appendingPathComponent("Hadron-" + UUID().uuidString), withDestinationURL: old)
+    let originals = try split.previousSaves()
+    try check(originals.count == 2 && originals.contains { $0.family == .hadron && (try? read($0.folder.appendingPathComponent(local + "/save_n.dat"))) == "20 coins" }
+              && originals.contains { $0.family == .crossover && (try? read($0.folder.appendingPathComponent("SAVE_N.DAT"))) == "legacy" }, "history finds the 20-coin backup and earlier Crossover save and skips unrelated, incomplete or linked folders")
+    let library = split.game.root.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    try files.createDirectory(at: SaveFamily.bridgeplay.prefix(split.game.root), withIntermediateDirectories: true)
+    let rows = GamePrefix.list(in: library).filter { $0.saveFamily != nil }
+    try check(rows.map(\.label) == ["Crossover", "Hadron (managed)", "Bridgeplay (managed)"] && rows.map(\.family) == SaveFamily.allCases, "each live prefix displays its tool name")
+    for row in rows {
+        try check(try LocalGameSaves(game: row.state, support: support).previousSaves().map(\.id) == originals.map(\.id), "every live row can reach the same previous saves")
+    }
     try check(try read(file(.crossover, lowRoot, "save_n.dat")) == "old Low save" && read(file(.hadron, lowRoot, "save_n.dat")) == "separate Low save", "alternative Cloud roots retain their independent progress")
     try check(try read(shadow.appendingPathComponent("save_n.dat")) == "Steam's physical user", "Cloud's separate user stays intact")
     for f in [SaveFamily.crossover, .hadron] {

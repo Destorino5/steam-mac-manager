@@ -40,6 +40,9 @@ func checkHoloCureSaves(in root: URL) throws {
     guard let first = try sharing.enable() else { throw ManagerError("Missing first HoloCure backup") }
     try check(try read(first.appendingPathComponent("Default")) == "A-CrossOver", "first Default backup contains A")
     try check(try DefaultState.type(first.appendingPathComponent("Hadron")) == nil, "no fake backup for a missing Hadron folder")
+    let history = LocalGameSaves(game: state, support: root)
+    let early = try history.previousSaves()
+    try check(early.count == 1 && early[0].family == .crossover && (try read(early[0].folder)) == "A-CrossOver" && (try DefaultState.type(history.store)) == nil, "old HoloCure saves appear before modern sharing creates its directory")
     try check(try read(managed) == "A-CrossOver", "first Hadron open sees A even with no save staged for it")
     try check(try sharing.enable() == nil, "enabling an existing share is idempotent")
     try check(try !files.destinationOfSymbolicLink(atPath: managed.path).hasPrefix("/"), "link remains relative to this Steam library")
@@ -50,7 +53,7 @@ func checkHoloCureSaves(in root: URL) throws {
     try check(try read(source) == "B-Hadron", "Hadron atomic save replacement reaches CrossOver")
     try check(files.fileExists(atPath: source.appendingPathComponent("save-backup.dat").path) && !files.fileExists(atPath: source.appendingPathComponent("config/settings.ini").path), "new files and deletions visible on both sides")
 
-    let prefix = GamePrefix(appID: state.id, label: "Hadron (managed)", url: hadron, state: state)
+    let prefix = GamePrefix(appID: state.id, family: .hadron, url: hadron, state: state)
     let copies = root.appendingPathComponent("HoloCure backups")
     try files.createDirectory(at: copies, withIntermediateDirectories: true)
     let backup = try prefix.backup(to: copies).appendingPathComponent("drive_c/users/steamuser/AppData/Local/HoloCure")

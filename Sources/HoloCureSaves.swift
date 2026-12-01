@@ -47,11 +47,11 @@ struct HoloCureSaves {
                     if let link, scope != link.deletingLastPathComponent().lastPathComponent { continue }
                     guard let parent = try directory(["AppData", scope], from: user),
                           let folder = try named("HoloCure", in: parent) else { continue }
-                    guard try DefaultState.type(folder) == .typeDirectory else { throw ManagerError("The Default HoloCure folder points elsewhere or has an unexpected type.") }
+                    guard try DefaultState.type(folder) == .typeDirectory else { throw ManagerError("The Crossover HoloCure folder points elsewhere or has an unexpected type.") }
                     guard let file = try named("save_n.dat", in: folder) else { continue }
                     guard try DefaultState.type(file) == .typeRegular,
                           ((try files.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.uint64Value ?? 0) > 0 else {
-                        throw ManagerError("The Default save_n.dat is empty or has an unexpected type.")
+                        throw ManagerError("The Crossover save_n.dat is empty or has an unexpected type.")
                     }
                     let candidate = Save(folder: folder, scope: scope, profile: user.lastPathComponent, file: file)
                     if let link, try files.destinationOfSymbolicLink(atPath: link.path) != target(for: candidate) { continue }
@@ -60,7 +60,7 @@ struct HoloCureSaves {
             }
         }
         guard matches.count == 1, let save = matches.first else {
-            throw ManagerError(matches.isEmpty ? "No nonempty HoloCure save_n.dat was found in Default under AppData/Local or LocalLow." : "Multiple Default HoloCure saves were found. Reveal Default to identify the profile you play.")
+            throw ManagerError(matches.isEmpty ? "No nonempty HoloCure save_n.dat was found in the Crossover prefix under AppData/Local or LocalLow." : "Multiple Crossover HoloCure saves were found. Reveal the Crossover prefix to identify the profile you play.")
         }
         return save
     }
@@ -140,7 +140,7 @@ struct HoloCureSaves {
         try requireGame()
         return try game.offline(includeHadron: true) {
             guard try !game.archives().contains(where: { $0.1.phase != .archived }) else {
-                throw ManagerError("Finish the pending Default archive operation first.")
+                throw ManagerError("Finish the pending Crossover archive operation first.")
             }
             guard let appData = try directory(hadronProfile, from: game.root),
                   try DefaultState.type(game.root.appendingPathComponent("smm-hadron/pfx/.hadron-prefix-ready")) == .typeRegular else {
@@ -237,10 +237,10 @@ struct HoloCureSaves {
         var lines = [String]()
         do {
             let save = try source()
-            lines.append("Default HoloCure \(save.scope)/\(save.file.lastPathComponent) = \(try fingerprint(save.file))")
-        } catch { lines.append("Default HoloCure = \(error.localizedDescription)") }
+            lines.append("Crossover HoloCure \(save.scope)/\(save.file.lastPathComponent) = \(try fingerprint(save.file))")
+        } catch { lines.append("Crossover HoloCure = \(error.localizedDescription)") }
         do {
-            if try shared() != nil { lines.append("Managed Hadron HoloCure = sharing Default on this Mac") }
+            if try shared() != nil { lines.append("Managed Hadron HoloCure = sharing the Crossover save on this Mac") }
             else {
                 var found = false
                 for folder in try managedFolders() {

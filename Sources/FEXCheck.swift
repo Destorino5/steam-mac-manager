@@ -83,7 +83,7 @@ struct FEXCheck {
                 }
             } else if line.hasPrefix("STEAM_COMPAT_DATA_PATH=") {
                 let path = URL(fileURLWithPath: String(line.dropFirst("STEAM_COMPAT_DATA_PATH=".count))).standardizedFileURL.path
-                let location = path == gameRoot ? "Default" : path == managedRoot ? "Hadron (managed)" : "another location"
+                let location = path == gameRoot ? "Crossover" : path == managedRoot ? "Hadron (managed)" : "another location"
                 let entry = "Steam data path = \(location)"
                 if events.last != entry { events.append(entry) }
             } else if line.contains("load_arm64ec_module"), line.contains(Self.module), line.contains("c0000135") {
@@ -115,15 +115,15 @@ struct FEXCheck {
     func report(archive requested: URL? = nil) -> String {
         let managed = game.root.appendingPathComponent("smm-hadron")
         var lines = ["Steam Mac Manager · App \(game.id)", "Captured \(ISO8601DateFormatter().string(from: Date()))",
-                     "Default FEX module = \(fileState(target))",
+                     "Crossover FEX module = \(fileState(target))",
                      "Managed Hadron FEX module = \(fileState(managed.appendingPathComponent("pfx/" + Self.system32 + "/" + Self.module)))"]
-        lines.append(selectors(in: prefix, label: "Default"))
+        lines.append(selectors(in: prefix, label: "Crossover"))
         lines.append(selectors(in: managed.appendingPathComponent("pfx"), label: "Managed Hadron"))
         let complete = ((try? game.archives()) ?? []).filter { $0.1.phase == .archived }
         let selected = requested.flatMap { url in complete.first { $0.0.standardizedFileURL.path == url.standardizedFileURL.path } } ?? complete.first
         if let (folder, _) = selected {
-            lines.append("Archived Default = \(folder.lastPathComponent)")
-            lines.append(selectors(in: folder.appendingPathComponent("pfx"), label: "Archived Default"))
+            lines.append("Archived Crossover = \(folder.lastPathComponent)")
+            lines.append(selectors(in: folder.appendingPathComponent("pfx"), label: "Archived Crossover"))
         }
         if let build = stockFEXBuild(in: game.root) {
             lines.append("Recorded CrossOver FEX build = \(build)")
@@ -131,8 +131,8 @@ struct FEXCheck {
                 lines.append(selectors(in: template(build).appendingPathComponent("pfx"), label: "Stock template"))
                 lines.append("Stock template FEX module = \(fileState(template(build).appendingPathComponent("pfx/" + Self.system32 + "/" + Self.module)))")
             } else { lines.append("A runner variant is recorded") }
-        } else { lines.append("No matching deployed FEX build in the Default build record") }
-        for (label, folder) in [("Default", game.root), ("Managed Hadron", managed)] {
+        } else { lines.append("No matching deployed FEX build in the Crossover build record") }
+        for (label, folder) in [("Crossover", game.root), ("Managed Hadron", managed)] {
             let marker = folder.appendingPathComponent("pfx/.hadron-prefix-ready")
             lines.append("\(label) Hadron ready marker = \((try? DefaultState.type(marker)) == .typeRegular ? "present" : "absent")")
             for file in ["notproton-run.log", "hadron-run.log"] {
@@ -192,14 +192,14 @@ struct FEXCheck {
             guard try !game.archives().contains(where: { $0.1.phase != .archived }) else { throw ManagerError("Finish the pending prefix operation first.") }
             guard let build = stockFEXBuild(in: game.root), selectedBuild == nil || selectedBuild == build,
                   try DefaultState.type(game.root.appendingPathComponent("notproton-variant")) == nil else {
-                throw ManagerError("This repair needs a Default prefix from a matching stock CrossOver FEX build.")
+                throw ManagerError("This repair needs a Crossover prefix from a matching stock CrossOver FEX build.")
             }
             let slot = template(build), stock = slot.appendingPathComponent("pfx")
             guard try realDirectories(prefix, Self.system32),
                   try realDirectories(slot.deletingLastPathComponent(), slot.lastPathComponent + "/pfx/" + Self.system32),
                   try DefaultState.type(slot.appendingPathComponent("ready")) == .typeRegular,
                   try DefaultState.type(prefix.appendingPathComponent(".hadron-prefix-ready")) == nil else {
-                throw ManagerError("A recognised CrossOver Default prefix and its local stock FEX template are required.")
+                throw ManagerError("A recognised CrossOver prefix and its local stock FEX template are required.")
             }
             let reference = try registry(stock), current = try registry(prefix)
             if reference.usesStockNames {
@@ -210,7 +210,7 @@ struct FEXCheck {
                     let known = stock.appendingPathComponent(relative).resolvingSymlinksInPath()
                     guard try DefaultState.type(live) == .typeRegular, try DefaultState.type(known) == .typeRegular,
                           try isWindowsDLL(known), files.contentsEqual(atPath: live.path, andPath: known.path) else {
-                        throw ManagerError("Could not match \(cpu.stock) in Default to the local CrossOver FEX template. Copy the switch report.")
+                        throw ManagerError("Could not match \(cpu.stock) in the Crossover prefix to the local CrossOver FEX template. Copy the switch report.")
                     }
                 }
                 guard repaired != current.bytes else { return .alreadyMatches }
@@ -237,7 +237,7 @@ struct FEXCheck {
         let pending = folder.appendingPathComponent(".registry-" + token)
         defer { try? files.removeItem(at: pending) }
         try files.copyItem(at: hive, to: pending)
-        guard try Data(contentsOf: pending) == original else { throw ManagerError("Default changed while the registry backup was being made. Retry with the game closed.") }
+        guard try Data(contentsOf: pending) == original else { throw ManagerError("The Crossover prefix changed while the registry backup was being made. Retry with the game closed.") }
         // Keep one complete previous hive for automatic checks, including repeated game exits.
         guard rename(pending.path, backup.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         let stage = prefix.appendingPathComponent(".smm-registry-" + token)
@@ -269,7 +269,7 @@ struct FEXCheck {
               try DefaultState.type(sourceDir.appendingPathComponent("ntdll.dll")) == .typeRegular,
               files.contentsEqual(atPath: sourceDir.appendingPathComponent("ntdll.dll").path, andPath: target.deletingLastPathComponent().appendingPathComponent("ntdll.dll").path),
               files.contentsEqual(atPath: source.path, andPath: runner.appendingPathComponent(dll).path) else {
-            throw ManagerError("Could not verify a matching copy in the local NotProton template and deployed CrossOver build. Use Copy Switch Report or Archive Default & Start Fresh.")
+            throw ManagerError("Could not verify a matching copy in the local NotProton template and deployed CrossOver build. On the Crossover row, choose Game State → Copy Switch Report or Archive & Start Fresh.")
         }
         let stage = target.deletingLastPathComponent().appendingPathComponent(".smm-fex-" + UUID().uuidString)
         defer { try? files.removeItem(at: stage) }
