@@ -124,6 +124,11 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     let bpScript = """
         #!/bin/sh
         if [ "$1" = getcompatpath ]; then printf '%s\\n' "$STEAM_COMPAT_DATA_PATH"; exit 0; fi
+        if [ "$2" = smm-save-fixture ]; then
+            save="$STEAM_COMPAT_DATA_PATH/pfx/drive_c/users/steamuser/AppData/Local/HoloCure/save_n.dat"
+            [ "$(cat "$save")" = "Hadron first" ] || exit 51
+            printf 'Bridgeplay second' > "$save"
+        fi
         printf '%s\\n' "$(basename "$SMM_BRIDGEPLAY_SUPPORT")" "$NOTPROTON_BACKEND" "$MTL_HUD_ENABLED" "$NOTPROTON_RETINA" "$@" > "$STEAM_COMPAT_DATA_PATH/result"
         """
     for build in BridgeplayBuild.allCases {
@@ -146,6 +151,19 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
         try check(result == ["winecx-" + version, "dxvk", "1", "1", options[0], options[1], "two words", ""].joined(separator: "\n"), "Bridgeplay selection, graphics settings and argument boundaries")
     }
     let cxID = "smm-proton-cx-rosetta-stable-latest"
+    let saveGame = support.appendingPathComponent("Save fixture volume/steamapps/compatdata/2420510")
+    let saveName = "drive_c/users/steamuser/AppData/Local/HoloCure/save_n.dat"
+    for family in SaveFamily.allCases {
+        let prefix = family.prefix(saveGame)
+        try write("ready", prefix.appendingPathComponent(family == .hadron ? ".hadron-prefix-ready" : "system.reg"))
+        try files.createDirectory(at: prefix.appendingPathComponent("drive_c/users/steamuser"), withIntermediateDirectories: true)
+    }
+    try write("Hadron first", SaveFamily.hadron.prefix(saveGame).appendingPathComponent(saveName))
+    try check(try launch(hadronPrefix + first, saveGame).0 == 23, "Hadron selects the first shared checkpoint through Steam")
+    try check(try launch(bp + "latest", saveGame, ["waitforexitandrun", "smm-save-fixture"]).0 == 0, "Bridgeplay sees and advances the incoming checkpoint")
+    try check(try launch(cxID, saveGame).0 == 29, "registered CrossOver receives the checkpoint")
+    try check(try String(contentsOf: SaveFamily.crossover.prefix(saveGame).appendingPathComponent(saveName), encoding: .utf8) == "Bridgeplay second", "manager-free Hadron to Bridgeplay to CrossOver round trip")
+
     try check(try launch(cxID, gameB, options).0 == 29, "switch back to CrossOver")
     let crossArgs = try String(contentsOf: gameB.appendingPathComponent("selected-cross"), encoding: .utf8)
     try check(!crossArgs.contains("SMM_BRIDGEPLAY_") && crossArgs.contains("two words"), "Bridgeplay options stay out of CrossOver")

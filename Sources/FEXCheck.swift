@@ -149,6 +149,7 @@ struct FEXCheck {
             }
         }
         if game.id == HoloCureSaves.appID { lines += HoloCureSaves(game: game).report() }
+        lines += LocalGameSaves(game: game, support: support).report()
         return lines.joined(separator: "\n")
     }
 

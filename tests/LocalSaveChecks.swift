@@ -59,6 +59,14 @@ func checkLocalSaveSharing(in root: URL) throws {
         try launch(s, third) { try check(try read(progress(s, third)) == "independent", "manual re-enable selects the requested source") }
     }
 
+    let empty = make("no progress yet")
+    try launch(empty, .bridgeplay) { try write("preferences", user(empty, .bridgeplay).appendingPathComponent("AppData/Local/HoloCure/config.ini")) }
+    try write("later discovered", progress(empty, .hadron))
+    try launch(empty, .crossover) {
+        try check(try read(progress(empty, .crossover)) == "later discovered", "an empty first session cannot overwrite the first real save")
+    }
+    try check(rejects { try empty.locked { try empty.setSharing(from: .crossover, enabled: false) } }, "a second writer cannot stop sharing during the game")
+
     let existing = make("sole save")
     try write("existing Hadron", progress(existing, .hadron))
     try write("settings", progress(existing, .bridgeplay).deletingLastPathComponent().appendingPathComponent("config.ini"))

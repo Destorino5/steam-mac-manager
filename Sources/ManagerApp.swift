@@ -564,8 +564,10 @@ struct ManagerWindow: View {
                         Text("App \(prefix.appID) · \(prefix.label)").font(.headline)
                         if prefix.saveFamily != nil {
                             let sharing = LocalGameSaves(game: prefix.state, support: manager.support)
-                            let mode = (try? sharing.read().mode) ?? .automatic
-                            Text(mode == .off ? "Local save sharing stopped" : mode == .on ? "Local save sharing enabled" :
+                            let record = (try? sharing.read()) ?? LocalGameSaves.Record()
+                            let mode = record.mode
+                            let covered = (try? sharing.patterns(record).isEmpty) == false
+                            Text(mode == .off ? "Local save sharing stopped" : !covered ? "No catalogued save folder · Choose Add Save Folder in Save Sharing" : mode == .on ? "Local save sharing enabled" :
                                  (manager.automaticSaves ? "Local saves follow the sharing default (on)" : "Local saves follow the sharing default (off)"))
                                 .font(.caption).foregroundStyle(.secondary)
                             if let problem = sharing.lastError() { Text(problem).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }

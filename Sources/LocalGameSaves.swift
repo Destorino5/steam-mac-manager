@@ -53,6 +53,21 @@ struct LocalGameSaves {
         }
         return r
     }
+    func report() -> [String] {
+        do {
+            let r = try read()
+            guard try !patterns(r).isEmpty || r.current != nil else { return [] }
+            let policy = r.mode == .automatic ? (Self.automatic(in: support) ? "default on" : "default off") :
+                (r.mode == .on ? "enabled for this game" : "stopped for this game")
+            var lines = ["Local save sharing = " + policy]
+            if let last = r.last { lines.append("Last shared save tool = " + last.title) }
+            if let checkpoint = r.current { lines.append("Local checkpoint files = " + String(checkpoint.count)) }
+            if r.pending != nil { lines.append("Local checkpoint handover = pending") }
+            if lastError() != nil { lines.append("Save sharing needs attention in Prefixes.") }
+            return lines
+        } catch { return ["Local save sharing record could not be read."] }
+    }
+
     func recordError(_ message: String) {
         guard (try? DefaultState.type(game.root)) == .typeDirectory, (try? DefaultState.type(store)) == .typeDirectory else { return }
         try? Data(message.utf8).write(to: store.appendingPathComponent("last-error"), options: .atomic)
@@ -254,7 +269,7 @@ struct LocalGameSaves {
             }
             candidate = other
         }
-        r.current = try capture(candidate ?? selectedData)
+        if let candidate { r.current = try capture(candidate) }
     }
 
     // A terminated game or an offline/manual update can leave newer data in the last
@@ -262,7 +277,7 @@ struct LocalGameSaves {
     private func refreshLast(_ r: inout Record, rules: [String]) throws {
         guard let last = r.last, try SaveLocations.profile(last, game: game) != nil else { return }
         let live = try contents(last, rules), current = snapshot(live)
-        if !current.isEmpty, current != r.seen[last.rawValue] {
+        if !current.isEmpty, hasProgress(live) || r.current != nil, current != r.seen[last.rawValue] {
             r.current = try capture(live)
             r.seen[last.rawValue] = current
         }
@@ -387,7 +402,7 @@ struct LocalGameSaves {
                     if wanted == known { r.current = try capture(local) }
                     else { throw ManagerError("Two tools have independently updated saves. Use Share From This Tool in Prefixes to choose your checkpoint.") }
                 }
-                try apply(r.current ?? [:], to: family, rules: rules, record: &r)
+                if let checkpoint = r.current { try apply(checkpoint, to: family, rules: rules, record: &r) }
             } else if !wanted.isEmpty { throw ManagerError("The runtime did not create a Windows profile. The shared checkpoint was kept.") }
             r.last = family
             try save(r)
@@ -396,7 +411,7 @@ struct LocalGameSaves {
             do {
                 if try SaveLocations.profile(family, game: game) != nil {
                     let live = try contents(family, rules)
-                    if status == 0 || !live.isEmpty {
+                    if (status == 0 || !live.isEmpty) && (r.current != nil || hasProgress(live)) {
                         r.current = try capture(live)
                         r.seen[family.rawValue] = r.current
                         try save(r); try collect(r)
