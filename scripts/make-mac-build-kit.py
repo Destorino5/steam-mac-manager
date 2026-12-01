@@ -1,4 +1,4 @@
-"""Assemble an offline source kit from the matching built Apple Silicon app."""
+"""Assemble an offline source kit using verified provider and helper inputs from a built app."""
 import argparse
 import hashlib
 import io
@@ -44,6 +44,7 @@ helpers = [
     ("BridgeplaySetup", "bridgeplay-source", "build-bridgeplay-helper.sh", ["LICENSE", "NOTICE"]),
 ]
 inputs = [root / name for name in ["Build-for-My-Mac.command", "README.md", "VERSION", f"releases/v{version}.md"]]
+inputs.extend(root / "tests" / name for name in ["CoreChecks.swift", "HoloCureSaveChecks.swift", "LocalSaveChecks.swift"])
 for directory in ["Helpers", "Provider", "Resources", "Sources", "scripts"]:
     inputs.extend(p for p in (root / directory).rglob("*") if p.is_file() and "__pycache__" not in p.parts)
 

@@ -5,6 +5,18 @@ func check(_ ok: Bool, _ expectation: String) throws {
 }
 func rejects(_ action: () throws -> Void) -> Bool { do { try action(); return false } catch { return true } }
 
+#if SMM_CHECK_LOCAL_SAVES
+@main struct SaveCheckRunner {
+    static func main() throws {
+        let root = files.temporaryDirectory.appendingPathComponent("smm-save-checks-" + UUID().uuidString)
+        try files.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: root) }
+        try checkHoloCureSaves(in: root)
+        try checkLocalSaveSharing(in: root)
+        print("PASS HoloCure CrossOver 50 / Hadron 20, both Cloud roots, backup and return switch")
+    }
+}
+#else
 func image(_ fill: UInt8) -> Data {
     var bytes = Data()
     for var n: UInt32 in [0xfeedfacf, 0x0100000c, 0, 6, 1, 24, 0, 0, 0x1b, 24] {
@@ -126,3 +138,4 @@ func image(_ fill: UInt8) -> Data {
         print("PASS host handover, registration, rollback, collision handling, CrossOver enumeration, external prefixes, backup and catalog")
     }
 }
+#endif
