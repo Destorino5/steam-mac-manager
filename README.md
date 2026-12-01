@@ -1,4 +1,4 @@
-<img src="Resources/AppIcon.png" alt="Steam Mac Manager app icon" width="96" height="96">
+<img src="Resources/AppIcon.png" alt="A piston arm joined to a whole white apple wearing a red tie" width="96" height="96">
 
 # Steam Mac Manager
 
