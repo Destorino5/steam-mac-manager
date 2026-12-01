@@ -21,7 +21,7 @@ prepare_sources() {
     sed -n '1,/static let step =/p; /    \/\/ Wine keeps a wineserver/,$p' "$orig/Model/RunnerInstaller.swift" > "$kit/selected/RunnerInstaller.swift"
     sed '/    var remedy: Remedy/,$d' "$orig/Support/WriteRefused.swift" > "$kit/selected/WriteRefused.swift"
     echo '}' >> "$kit/selected/WriteRefused.swift"
-    cp Helpers/CrossOverImporter.swift "$kit/selected/"
+    cp Sources/NotProtonComponents.swift Helpers/ComponentPackage.swift Helpers/CrossOverImporter.swift "$kit/selected/"
     cp scripts/build-crossover-importer.sh "$kit/"
 }
 if [ "${2:-}" != --prepared ]; then prepare_sources; fi

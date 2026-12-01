@@ -3,7 +3,7 @@ import Foundation
 
 extension CrossOverRelease {
     static func launcher(in support: URL) -> URL {
-        support.appendingPathComponent("Steam Mac Manager/CrossOver Runners/crossover-run")
+        NotProtonComponents.launcher(in: support)
     }
 
     private func privateFolder(in support: URL) -> URL {
@@ -24,7 +24,8 @@ extension CrossOverRelease {
         let bytes = try Data(contentsOf: bundled)
         if let type = try DefaultState.type(dest) {
             guard type == .typeRegular else { throw ManagerError("The private CrossOver launcher path is occupied.") }
-            if try Data(contentsOf: dest) == bytes { return }
+            // Every registered pin mirrors this launcher, including pins created by alpha.10.
+            if NotProtonComponents.selected(in: support) != nil || (try? Data(contentsOf: dest)) == bytes { return }
         }
         try files.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
         try bytes.write(to: dest, options: .atomic)

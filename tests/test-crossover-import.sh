@@ -33,6 +33,11 @@ if [ "$(uname)" = Darwin ]; then
     /usr/bin/ditto -xk "dist/SteamMacManager-$(cat VERSION)-arm64.zip" "$tmp"
     tool="$tmp/Steam Mac Manager.app/Contents/Helpers/CrossOverImporter"
     "$tool" check-package "$zip"
+    python3 tests/notproton-update-fixtures.py "$zip" "$tmp"
+    test_tool="$tmp/Steam Mac Manager.app/Contents/Helpers/ComponentPackageChecks"
+    xcrun swiftc -swift-version 5 -enable-bare-slash-regex -parse-as-library -D SMM_COMPONENT_TESTS \
+        .build/crossover-import-source/selected/*.swift tests/ComponentPackageChecks.swift -o "$test_tool"
+    "$test_tool" "$tmp/test support" "$tmp" "$zip"
     unzip -qo "$zip" 'NotProton.app/Contents/Resources/NotProtonApp_NotProtonApp.bundle/*' -d "$tmp"
     "$tool" check-local "$tmp/NotProton.app"
     printf 'changed' >> "$tmp/NotProton.app/Contents/Resources/NotProtonApp_NotProtonApp.bundle/Contents/Resources/payload/iconmaker"

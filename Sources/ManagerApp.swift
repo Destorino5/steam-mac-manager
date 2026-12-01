@@ -32,6 +32,11 @@ final class Manager: ObservableObject {
     @Published var hadronBuilds: [HadronBuild] = []
     @Published var crossOverChoices = [String]()
     @Published var crossOverError: String?
+    @Published var selectedComponents: NotProtonComponents?
+    @Published var hasImportedCrossOver = false
+    @Published var componentNote = UserDefaults.standard.string(forKey: "NotProton component update") {
+        didSet { UserDefaults.standard.set(componentNote, forKey: "NotProton component update") }
+    }
     @Published var hadronStateError: String?
 
     let support = files.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
@@ -71,6 +76,9 @@ final class Manager: ObservableObject {
             crossOverChoices = SteamChoice.crossOver(try CrossOverRelease.available(in: support)).filter { $0.pin != nil }.map(\.title)
             crossOverError = nil
         } catch { crossOverChoices = []; crossOverError = error.localizedDescription }
+        selectedComponents = NotProtonComponents.selected(in: support)
+        let receipts = support.appendingPathComponent("Steam Mac Manager/CrossOver Imports/Builds")
+        hasImportedCrossOver = (try? files.contentsOfDirectory(atPath: receipts.path).contains { $0.hasSuffix(".tsv") }) == true
         prefixes = GamePrefix.libraries(in: support.appendingPathComponent("Steam")).flatMap { GamePrefix.list(in: $0) }
     }
 
@@ -95,7 +103,7 @@ final class Manager: ObservableObject {
                     group.addTask {
                         do {
                             let release = try await Release.latest(engine)
-                            _ = try release.package(for: engine)
+                            if engine != .notProton { _ = try release.package(for: engine) }
                             return (engine, release, nil)
                         } catch { return (engine, nil, error.localizedDescription) }
                     }
@@ -114,33 +122,56 @@ final class Manager: ObservableObject {
     }
 
     func updateAvailable(_ engine: Engine) -> Bool {
-        // CrossOver import always pairs the supported runtime files with this SMM release.
-        if engine == .notProton { return false }
+        if engine == .notProton {
+            guard #available(macOS 15, *), selectedComponents != nil || hasImportedCrossOver, let latest = releases[engine] else { return false }
+            let active = selectedComponents ?? .baseline
+            return latest.version.compare(active.version, options: .numeric) == .orderedDescending
+        }
         let selected = engine == .hadron ? hadronBuilds.first?.version : nil
         guard let latest = releases[engine], let current = selected ?? installedVersion(engine) else { return false }
         return latest.version.compare(current, options: .numeric) == .orderedDescending
     }
 
-    func download(_ engines: [Engine]) {
+    private var componentHelper: String { Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/CrossOverImporter").path }
+
+    private func prepareComponents() async throws -> String {
+        guard #available(macOS 15, *) else { throw ManagerError("CrossOver components require macOS 15 or later.") }
+        let base = support, root = packages, local = appURL("NotProton"), helper = componentHelper, known = releases[.notProton]
+        let prepared = try await Task.detached {
+            try await NotProtonUpdates.prepare(in: base, downloads: root, local: local, helper: helper, lastSeen: known)
+        }.value
+        componentNote = prepared.note
+        selectedComponents = prepared.release
+        return "CrossOver via NotProton is using verified components \(prepared.release.version)." +
+            (prepared.note.map { "\n" + $0 } ?? "")
+    }
+
+    func prepareCrossOverComponents() {
+        activity("Checking and preparing NotProton components…") { try await self.prepareComponents() }
+    }
+
+    func download(_ engines: [Engine], upstreamApp: Bool = false) {
         let selected = engines.compactMap { e in releases[e].map { (e, $0) } }
         let root = packages, versions = HadronVersions(config: integration), choices = steamChoices
         activity("Downloading and verifying packages…") {
             var completed = [URL](), failures = [String]()
-            var staged: String?
+            var notices = [String]()
             for (engine, release) in selected {
                 do {
+                    if engine == .notProton && !upstreamApp {
+                        notices.append(try await self.prepareComponents())
+                        continue
+                    }
                     let package = try await release.download(engine, into: root)
                     if engine == .hadron {
                         let build = try await Task.detached { try versions.stageImage(package, release: release, repairWhenIdle: requireSteamClosed) }.value
-                        staged = "Staged Hadron \(build.label)."
                         try await Task.detached { try choices.afterHadronStage() }.value
-                        if choices.enabled { staged = "Staged Hadron \(build.label). Open the game’s Compatibility dropdown after restarting Steam." }
+                        notices.append(choices.enabled ? "Staged Hadron \(build.label). Open the game’s Compatibility dropdown after restarting Steam." : "Staged Hadron \(build.label).")
                     } else { completed.append(package) }
                 } catch { failures.append("\(engine.rawValue) — \(error.localizedDescription)") }
             }
             if !completed.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(completed) }
-            if failures.isEmpty { return staged }
-            return ([staged].compactMap { $0 } + failures).joined(separator: "\n")
+            return (notices + failures).isEmpty ? nil : (notices + failures).joined(separator: "\n")
         }
     }
 
@@ -157,17 +188,13 @@ final class Manager: ObservableObject {
             guard panel.runModal() == .OK, let url = panel.url else { return }
             application = url
         }
-        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/CrossOverImporter").path
-        let chosen = application, root = packages, registration = steamChoices, local = appURL("NotProton")
+        let helper = componentHelper, chosen = application, registration = steamChoices
         activity("Verifying CrossOver and preparing its Steam choices…") {
+            try await Task.detached { try runProcess(helper, chosen.map { ["check-app", $0.path] } ?? ["check-existing"]) }.value
+            _ = try await self.prepareComponents()
             try await Task.detached {
-                try runProcess(helper, chosen.map { ["check-app", $0.path] } ?? ["check-existing"])
-                let source: URL
-                if files.fileExists(atPath: local.path), (try? runProcess(helper, ["check-local", local.path])) != nil {
-                    source = local
-                } else { source = try await Release.crossOverComponents.download(.notProton, into: root) }
                 try requireSteamClosed()
-                try runProcess(helper, chosen.map { ["import", source.path, $0.path] } ?? ["adopt", source.path])
+                try runProcess(helper, chosen.map { ["import", $0.path] } ?? ["adopt"])
             }.value
             do {
                 let synced = try await Task.detached { try registration.afterCrossOverImport(requireSteamQuit: requireSteamClosed) }.value
@@ -357,12 +384,19 @@ struct ManagerWindow: View {
             GroupBox {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(engine == .notProton ? "CrossOver" : engine.rawValue).font(.headline)
+                        Text(engine == .notProton ? "CrossOver via NotProton" : engine.rawValue).font(.headline)
                         Text(engine.role).foregroundStyle(.secondary)
                         let current = installedVersion(engine) ?? "Not installed"
                         let latest = manager.releases[engine]?.version ?? "Unknown"
                         if engine == .notProton {
-                            Text("NotProton components  " + Release.crossOverComponents.version + "     Latest upstream  " + latest).font(.callout)
+                            Link("CrossOver integration by NotProtonNot and contributors", destination: URL(string: "https://github.com/NotProtonNot/NotProton")!)
+                                .font(.callout)
+                            let version = manager.selectedComponents?.version ?? (manager.hasImportedCrossOver ? NotProtonComponents.baseline.version : nil)
+                            if let version {
+                                Text((manager.hasImportedCrossOver ? "Components in use  " : "Prepared for import  ") + version).font(.callout)
+                            } else { Text("Components will be prepared on first import.").font(.callout) }
+                            Text("Latest stable NotProton  " + latest).font(.callout)
+                            if let note = manager.componentNote { Text(note).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
                             ForEach(manager.crossOverChoices, id: \.self) { Text($0).font(.callout) }
                             if let error = manager.crossOverError { Text(error).foregroundStyle(.secondary) }
                         } else { Text("Installed app  \(current)     Latest  \(latest)").font(.callout.monospacedDigit()) }
@@ -387,7 +421,8 @@ struct ManagerWindow: View {
                         VStack(alignment: .trailing, spacing: 6) {
                             Button("Add CrossOver App…") { manager.importCrossOver(chooseApp: true) }
                             Button("Import Existing Builds") { manager.importCrossOver(chooseApp: false) }
-                            Button("Download Upstream NotProton App") { manager.download([.notProton]) }
+                            Button(manager.updateAvailable(.notProton) ? "Update Components" : (manager.selectedComponents == nil ? "Prepare Components" : "Verify Components")) { manager.prepareCrossOverComponents() }
+                            Button("Download Upstream NotProton App") { manager.download([.notProton], upstreamApp: true) }
                                 .font(.caption).buttonStyle(.link).disabled(manager.releases[.notProton] == nil)
                         }.disabled(manager.busy != nil)
                     } else {

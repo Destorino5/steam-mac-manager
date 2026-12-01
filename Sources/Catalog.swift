@@ -15,7 +15,7 @@ enum Engine: String, CaseIterable, Identifiable {
     }
     var role: String {
         switch self {
-        case .notProton: return "Import an activated CrossOver or CrossOver Preview app. SMM downloads the required runner components."
+        case .notProton: return "Use an activated CodeWeavers CrossOver or Preview app with the NotProton project’s game launcher and runtime files."
         case .hadron: return "Windows games on Apple Silicon"
         case .bridgeplay, .protium: return "Download only in this alpha"
         }
@@ -52,7 +52,7 @@ struct Release: Decodable {
         return asset
     }
 
-    // Keep the public runtime payload paired with the importer and its upstream build definitions.
+    // Known-compatible fallback for first use when newer releases cannot be prepared.
     static let crossOverComponents = Release(tag_name: "v1.2.9", assets: [
         Asset(name: "NotProton.zip", browser_download_url: URL(string: "https://github.com/NotProtonNot/NotProton/releases/download/v1.2.9/NotProton.zip")!,
               digest: "sha256:6837e38327e904dd60ef6dbeb06afa8e0c48233c8632e0a60365c88928237a69")
@@ -61,6 +61,25 @@ struct Release: Decodable {
     static func latest(_ engine: Engine) async throws -> Release {
         let bytes = try await metadata(engine, endpoint: "releases/latest")
         return try JSONDecoder().decode(Release.self, from: bytes)
+    }
+
+    var componentID: NotProtonComponents? {
+        guard let asset = try? package(for: .notProton), let hash = asset.digest else { return nil }
+        return NotProtonComponents(version: version, digest: String(hash.dropFirst("sha256:".count)))
+    }
+
+    static func notProtonHistory(since floor: String) async throws -> [Release] {
+        struct Published: Decodable { let tag_name: String; let draft: Bool; let prerelease: Bool; let assets: [Asset] }
+        var recent = [Release](), page = 1
+        while true {
+            let bytes = try await metadata(.notProton, endpoint: "releases?per_page=100&page=" + String(page))
+            let rows = try JSONDecoder().decode([Published].self, from: bytes)
+            let stable = rows.filter { !$0.draft && !$0.prerelease }.map { Release(tag_name: $0.tag_name, assets: $0.assets) }
+            recent += stable.filter { $0.version.compare(floor, options: .numeric) == .orderedDescending }
+            if rows.count < 100 || stable.contains(where: { $0.version.compare(floor, options: .numeric) != .orderedDescending }) { break }
+            page += 1
+        }
+        return recent.sorted { $0.version.compare($1.version, options: .numeric) == .orderedDescending }
     }
 
     static func hadronReleases() async throws -> [Release] {
@@ -123,5 +142,74 @@ struct Release: Decodable {
         let type = try DefaultState.type(destination)
         guard type == nil || type == .typeRegular else { throw ManagerError("The saved package path is occupied.") }
         guard rename(staged.path, destination.path) == 0 else { throw ManagerError("Could not publish the verified package.") }
+    }
+}
+
+enum NotProtonUpdates {
+    struct Prepared { let release: NotProtonComponents; let note: String? }
+
+    // Only fetch release history if the preferred release cannot be used. An offline import
+    // still has its verified selection, local baseline app or previously downloaded ZIP.
+    static func resolve(latest: Release?, lookupError: String?, current: NotProtonComponents?,
+                        history: () async throws -> [Release],
+                        activate: (Release) async throws -> NotProtonComponents) async throws -> Prepared {
+        var attempted = Set<String>(), reasons = [String]()
+        if let lookupError { reasons.append("Could not check GitHub. " + lookupError) }
+        func attempt(_ release: Release) async -> NotProtonComponents? {
+            let key = release.tag_name + " " + (release.componentID?.digest ?? "?")
+            guard attempted.insert(key).inserted else { return nil }
+            let minimum = current ?? .baseline
+            guard release.version.compare(minimum.version, options: .numeric) != .orderedAscending else { return nil }
+            do {
+                guard let identity = release.componentID else { throw ManagerError("The official package or digest format changed.") }
+                if (identity.version == minimum.version && identity != minimum) ||
+                   (identity.version == NotProtonComponents.baseline.version && identity != .baseline) {
+                    throw ManagerError("The published digest for an existing version changed.")
+                }
+                return try await activate(release)
+            } catch { reasons.append("Could not prepare NotProton \(release.version). " + error.localizedDescription); return nil }
+        }
+        func result(_ release: NotProtonComponents) -> Prepared {
+            Prepared(release: release, note: reasons.isEmpty ? nil : reasons.joined(separator: "\n"))
+        }
+        if let latest {
+            if let id = await attempt(latest) { return result(id) }
+            if latest.version.compare((current ?? .baseline).version, options: .numeric) == .orderedDescending {
+                do {
+                    for candidate in try await history() {
+                        if let id = await attempt(candidate) { return result(id) }
+                    }
+                } catch { reasons.append("Could not check earlier releases. " + error.localizedDescription) }
+            }
+        }
+        if let current {
+            let tag = "v" + current.version
+            let url = URL(string: "https://github.com/NotProtonNot/NotProton/releases/download/\(tag)/NotProton.zip")!
+            let cached = Release(tag_name: tag, assets: [.init(name: "NotProton.zip", browser_download_url: url, digest: "sha256:" + current.digest)])
+            if let id = await attempt(cached) { return result(id) }
+        }
+        if let id = await attempt(.crossOverComponents) { return result(id) }
+        throw ManagerError(reasons.joined(separator: "\n"))
+    }
+
+    static func prepare(in support: URL, downloads: URL, local: URL, helper: String, lastSeen: Release?) async throws -> Prepared {
+        let latest: Release?, lookupError: String?
+        do { latest = try await Release.latest(.notProton); lookupError = nil }
+        catch { latest = lastSeen; lookupError = error.localizedDescription }
+        let current = NotProtonComponents.selected(in: support)
+        return try await resolve(latest: latest, lookupError: lookupError, current: current, history: {
+            try await Release.notProtonHistory(since: (current ?? .baseline).version)
+        }) { release in
+            guard let id = release.componentID else { throw ManagerError("Missing NotProton package identity.") }
+            if current == id, (try? runProcess(helper, ["check-selected"])) != nil { return id }
+            let source: URL
+            if id == .baseline, files.fileExists(atPath: local.path), (try? runProcess(helper, ["check-local", local.path])) != nil {
+                source = local
+            } else {
+                source = try await release.download(.notProton, into: downloads)
+            }
+            try runProcess(helper, ["select", id.version, id.digest, source.path])
+            return id
+        }
     }
 }

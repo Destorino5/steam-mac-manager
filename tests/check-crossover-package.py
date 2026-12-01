@@ -9,18 +9,18 @@ import tempfile
 import zipfile
 
 archive = pathlib.Path(sys.argv[1]).resolve()
-helper = pathlib.Path("Helpers/CrossOverImporter.swift").read_text()
+helper = pathlib.Path("Helpers/ComponentPackage.swift").read_text()
+identity = pathlib.Path("Sources/NotProtonComponents.swift").read_text()
 catalog = pathlib.Path("Sources/Catalog.swift").read_text()
 digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-assert digest in helper and "sha256:" + digest in catalog
-bundle = re.search(r'static let bundlePath = "([^"]+)"', helper)[1]
+assert digest in identity and "sha256:" + digest in catalog
+bundle = "NotProton.app/Contents/Resources/NotProtonApp_NotProtonApp.bundle"
 resources = bundle + "/Contents/Resources/"
-allow = re.search(r'let parts = \[(.*?)\]', helper, re.S)[1]
-members = [resources + name for name in re.findall(r'"([^"]+)"', allow)]
 with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(archive) as package:
-    subprocess.run(["unzip", "-qo", str(archive), bundle + "/Contents/Info.plist", *members, "-d", tmp], check=True)
     manifest = pathlib.Path("Resources/adapter/crossover-components.tsv").read_bytes()
     assert hashlib.sha256(manifest).hexdigest() in helper
+    members = [bundle + "/" + row.split("\t")[1] for row in manifest.decode().splitlines()]
+    subprocess.run(["unzip", "-qo", str(archive), *members, "-d", tmp], check=True)
     folder = pathlib.Path(tmp, bundle)
     expected = dict(line.split("\t")[::-1] for line in manifest.decode().splitlines())
     actual = {p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.rglob("*") if p.is_file()}
@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(archive) as package:
     part = pathlib.Path(tmp, resources)
     assert not list(pathlib.Path(tmp).rglob("notproton.dylib"))
     assert not list(pathlib.Path(tmp).rglob("steam_osx"))
-    assert sorted(p.name for p in (part / "payload").iterdir()) == ["appinfo", "bridge", "fonts", "iconmaker", "overlay-shim.dylib"]
+    assert sorted(p.name for p in (part / "payload").iterdir()) == ["appinfo", "bridge", "fonts", "iconmaker", "overlay-shim.dylib", "run"]
     assert len(list((part / "payload/bridge").glob("*"))) == 6
     assert len(list(part.glob("detour*.bin"))) == 21
     assert len([r for r in (part / "valve-packages.manifest").read_text().splitlines() if r.startswith("file ")]) == 10

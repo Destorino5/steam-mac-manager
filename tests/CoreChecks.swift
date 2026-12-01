@@ -15,7 +15,8 @@ func image(_ fill: UInt8) -> Data {
 }
 
 @main struct CoreChecks {
-    static func main() throws {
+    static func main() async throws {
+        try await checkNotProtonUpdates()
         let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try files.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: root) }
