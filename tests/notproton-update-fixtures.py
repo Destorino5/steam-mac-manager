@@ -1,4 +1,5 @@
 """Generate synthetic future packages from the real release's consumed resources."""
+import copy
 import pathlib
 import sys
 import zipfile
@@ -21,4 +22,4 @@ with zipfile.ZipFile(source) as released:
                     data += b"changed native bridge"
                 if path == payload + "fonts/liberation-fonts/LICENSE":
                     data += b"\nfixture: updated auxiliary file\n"
-                output.writestr(info, data)
+                output.writestr(copy.copy(info), data)

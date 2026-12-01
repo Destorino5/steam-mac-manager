@@ -137,12 +137,15 @@ final class Manager: ObservableObject {
     private func prepareComponents() async throws -> String {
         guard #available(macOS 15, *) else { throw ManagerError("CrossOver components require macOS 15 or later.") }
         let base = support, root = packages, local = appURL("NotProton"), helper = componentHelper, known = releases[.notProton]
-        let prepared = try await Task.detached {
+        let check = try await Task.detached {
             try await NotProtonUpdates.prepare(in: base, downloads: root, local: local, helper: helper, lastSeen: known)
         }.value
+        if let latest = check.latest { releases[.notProton] = latest }
+        catalogErrors[.notProton] = check.lookupError
+        let prepared = check.selection
         componentNote = prepared.note
         selectedComponents = prepared.release
-        return "CrossOver via NotProton is using verified components \(prepared.release.version)." +
+        return "Verified NotProton components \(prepared.release.version) are ready for CrossOver." +
             (prepared.note.map { "\n" + $0 } ?? "")
     }
 

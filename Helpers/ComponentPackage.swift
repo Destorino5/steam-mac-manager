@@ -80,7 +80,7 @@ extension CrossOverImporter {
         guard script.hasPrefix(required[0]), required.allSatisfy({ script.contains($0) }) else {
             throw failure("The NotProton game launcher interface has changed and needs a newer SMM integration.")
         }
-        let privatePayload = "$HOME/Library/Application Support/" + NotProtonComponents.cache + "/" + release.digest +
+        let privatePayload = "$HOME/Library/Application Support/" + release.relativeFolder +
             "/" + NotProtonComponents.bundle + "/Contents/Resources/payload"
         for name in ["fonts", "iconmaker", "appinfo", "overlay-shim.dylib"] {
             let shared = "$np_support/" + name, full = "$HOME/Library/Application Support/notproton/" + name

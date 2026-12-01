@@ -192,12 +192,12 @@ enum NotProtonUpdates {
         throw ManagerError(reasons.joined(separator: "\n"))
     }
 
-    static func prepare(in support: URL, downloads: URL, local: URL, helper: String, lastSeen: Release?) async throws -> Prepared {
+    static func prepare(in support: URL, downloads: URL, local: URL, helper: String, lastSeen: Release?) async throws -> (selection: Prepared, latest: Release?, lookupError: String?) {
         let latest: Release?, lookupError: String?
         do { latest = try await Release.latest(.notProton); lookupError = nil }
         catch { latest = lastSeen; lookupError = error.localizedDescription }
         let current = NotProtonComponents.selected(in: support)
-        return try await resolve(latest: latest, lookupError: lookupError, current: current, history: {
+        let selection = try await resolve(latest: latest, lookupError: lookupError, current: current, history: {
             try await Release.notProtonHistory(since: (current ?? .baseline).version)
         }) { release in
             guard let id = release.componentID else { throw ManagerError("Missing NotProton package identity.") }
@@ -211,5 +211,6 @@ enum NotProtonUpdates {
             try runProcess(helper, ["select", id.version, id.digest, source.path])
             return id
         }
+        return (selection, latest, lookupError)
     }
 }

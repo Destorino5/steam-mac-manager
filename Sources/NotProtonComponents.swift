@@ -17,8 +17,9 @@ struct NotProtonComponents: Equatable {
     }
 
     var header: String { Self.marker + version + " " + digest }
+    var relativeFolder: String { Self.cache + "/" + version + "-" + digest }
     func folder(in support: URL) -> URL {
-        support.appendingPathComponent(Self.cache).appendingPathComponent(digest)
+        support.appendingPathComponent(relativeFolder)
     }
     static func launcher(in support: URL) -> URL {
         support.appendingPathComponent("Steam Mac Manager/CrossOver Runners/crossover-run")
