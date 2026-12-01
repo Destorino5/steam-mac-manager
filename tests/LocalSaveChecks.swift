@@ -76,13 +76,70 @@ func checkLocalSaveSharing(in root: URL) throws {
     // Steam Cloud or another program updated both sides independently after sharing.
     try launch(existing, .hadron) { try write("new Hadron", progress(existing, .hadron)) }
     try write("different Cloud update", progress(existing, .bridgeplay))
-    try check(rejects { try launch(existing, .bridgeplay) {} }, "independent concurrent changes require a source choice")
+    try launch(existing, .bridgeplay) {
+        try check(try read(progress(existing, .bridgeplay)) == "new Hadron", "an independent Cloud restore cannot prevent the chosen game from launching")
+    }
+    let competing = try files.contentsOfDirectory(at: existing.backupRoot, includingPropertiesForKeys: nil)
+    try check(competing.contains { (try? read($0.appendingPathComponent("AppData/Local/HoloCure/save_n.dat"))) == "different Cloud update" }, "divergent Cloud restore is recoverable")
+    try write("explicit Bridgeplay progress", progress(existing, .bridgeplay))
     try existing.setSharing(from: .bridgeplay, enabled: true)
-    try check(try read(progress(existing, .hadron)) == "different Cloud update", "explicit conflict resolution")
+    try check(try read(progress(existing, .hadron)) == "explicit Bridgeplay progress", "explicit source choice")
+
+    // Hardware regression: Steam creates its marker in both declared roots.
+    // Both the source and the destination may also have a real alternate save.
+    let split = make("CrossOver FEX Preview to Hadron 0.4.1")
+    let local = "AppData/Local/HoloCure", lowRoot = "AppData/LocalLow/HoloCure"
+    func file(_ f: SaveFamily, _ folder: String, _ name: String) -> URL { user(split, f).appendingPathComponent(folder + "/" + name) }
+    for f in [SaveFamily.crossover, .hadron] {
+        for folder in [local, lowRoot] { try write(f.rawValue + folder, file(f, folder, "steam_autocloud.vdf")) }
+    }
+    try write("50 coins", file(.crossover, local, "save_n.dat"))
+    try write("old Low save", file(.crossover, lowRoot, "save_n.dat"))
+    try write("20 coins", file(.hadron, local, "save_n.dat"))
+    try write("separate Low save", file(.hadron, lowRoot, "save_n.dat"))
+    let shadow = SaveFamily.crossover.prefix(split.game.root).appendingPathComponent("drive_c/users/steamuser/" + local)
+    try write("Steam's physical user", shadow.appendingPathComponent("save_n.dat"))
+    try launch(split, .crossover) { try check(try read(progress(split, .crossover)) == "50 coins", "an old real crossover profile supplies the running game's checkpoint") }
+    try launch(split, .hadron) {
+        try check(try read(progress(split, .hadron)) == "50 coins", "second runtime starts with the first runtime's checkpoint")
+        try write("51 coins", progress(split, .hadron))
+    }
+    try launch(split, .crossover) { try check(try read(progress(split, .crossover)) == "51 coins", "Hadron changes return to CrossOver FEX") }
+    let originals = try files.contentsOfDirectory(at: split.backupRoot, includingPropertiesForKeys: nil)
+    try check(originals.contains { (try? read($0.appendingPathComponent(local + "/save_n.dat"))) == "20 coins" }, "Hadron's displaced 20 coins remain recoverable")
+    try check(try read(file(.crossover, lowRoot, "save_n.dat")) == "old Low save" && read(file(.hadron, lowRoot, "save_n.dat")) == "separate Low save", "alternative Cloud roots retain their independent progress")
+    try check(try read(shadow.appendingPathComponent("save_n.dat")) == "Steam's physical user", "Cloud's separate user stays intact")
+    for f in [SaveFamily.crossover, .hadron] {
+        for folder in [local, lowRoot] { try check(try read(file(f, folder, "steam_autocloud.vdf")) == f.rawValue + folder, "Steam retains its own marker in each directory") }
+    }
+    try check(split.report().contains(where: { $0.contains("Hadron AppData/Local/HoloCure/save_n.dat") && $0.contains("(selected)") }), "switch report identifies the physical HoloCure root")
+
+    let restored = make("legacy cloud-only profile")
+    try files.createDirectory(at: user(restored, .crossover), withIntermediateDirectories: true)
+    let cloudSave = SaveFamily.crossover.prefix(restored.game.root).appendingPathComponent("drive_c/users/steamuser/" + local + "/save_n.dat")
+    try write("restored by Steam", cloudSave)
+    try launch(restored, .crossover) { try check(try read(progress(restored, .crossover)) == "restored by Steam", "a sole Cloud save reaches the active Wine user") }
+
+    // Upgrade records written by alpha.13, including an interrupted marker copy.
+    let upgrading = make("upgrade with a pending Cloud marker")
+    let mark = local + "/STEAM_AUTOCLOUD.VDF", saveKey = local + "/save_n.dat"
+    try write("saved", progress(upgrading, .crossover))
+    try launch(upgrading, .crossover) {}
+    try write("live Steam metadata", user(upgrading, .hadron).appendingPathComponent(mark))
+    var record = try upgrading.read()
+    let digest = try Release.digest(progress(upgrading, .crossover))
+    record.current?[mark] = digest
+    record.seen[SaveFamily.crossover.rawValue]?[mark] = digest
+    record.pending = LocalGameSaves.Pending(family: .hadron, before: [:], wanted: [mark: digest, saveKey: digest])
+    try JSONEncoder().encode(record).write(to: upgrading.recordURL)
+    try launch(upgrading, .hadron) {
+        try check(try read(progress(upgrading, .hadron)) == "saved" && read(user(upgrading, .hadron).appendingPathComponent(mark)) == "live Steam metadata", "old journal replays only game files")
+    }
 
     let low = make("older low prefix")
     let alt = user(low, .crossover).appendingPathComponent("AppData/LocalLow/HoloCure/save_n.dat")
     try write("Low", alt)
+    try write("only a Steam marker", user(low, .crossover).appendingPathComponent(local + "/steam_autocloud.vdf"))
     try launch(low, .bridgeplay) { try check(try read(progress(low, .bridgeplay)) == "Low", "LocalLow migrates to the normal HoloCure location"); try write("back", progress(low, .bridgeplay)) }
     try launch(low, .crossover) { try check(try read(alt) == "back", "existing LocalLow spelling survives a round trip") }
 
@@ -91,6 +148,7 @@ func checkLocalSaveSharing(in root: URL) throws {
     try write("", SaveFamily.hadron.prefix(old.game.root).appendingPathComponent(".hadron-prefix-ready"))
     try files.createDirectory(at: user(old, .hadron).appendingPathComponent("AppData"), withIntermediateDirectories: true)
     _ = try HoloCureSaves(game: old.game).enable()
+    try write("also in Cloud", user(old, .crossover).appendingPathComponent(lowRoot + "/save_n.dat"))
     try launch(old, .bridgeplay) {
         try check(try read(progress(old, .bridgeplay)) == "legacy", "alpha.12 shared checkpoint migrated on first launch")
         try check(try DefaultState.type(progress(old, .hadron).deletingLastPathComponent()) == .typeDirectory, "legacy link became a physical copy")

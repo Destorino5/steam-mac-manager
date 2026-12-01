@@ -38,12 +38,13 @@ struct HoloCureSaves {
         return matches.first
     }
 
-    private func source() throws -> Save {
+    private func source(for link: URL? = nil) throws -> Save {
         var matches = [Save]()
         if let users = try directory(["pfx", "drive_c", "users"], from: game.root) {
             for user in try files.contentsOfDirectory(at: users, includingPropertiesForKeys: nil) {
                 guard try DefaultState.type(user) == .typeDirectory else { continue }
                 for scope in scopes {
+                    if let link, scope != link.deletingLastPathComponent().lastPathComponent { continue }
                     guard let parent = try directory(["AppData", scope], from: user),
                           let folder = try named("HoloCure", in: parent) else { continue }
                     guard try DefaultState.type(folder) == .typeDirectory else { throw ManagerError("The Default HoloCure folder points elsewhere or has an unexpected type.") }
@@ -52,7 +53,9 @@ struct HoloCureSaves {
                           ((try files.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.uint64Value ?? 0) > 0 else {
                         throw ManagerError("The Default save_n.dat is empty or has an unexpected type.")
                     }
-                    matches.append(Save(folder: folder, scope: scope, profile: user.lastPathComponent, file: file))
+                    let candidate = Save(folder: folder, scope: scope, profile: user.lastPathComponent, file: file)
+                    if let link, try files.destinationOfSymbolicLink(atPath: link.path) != target(for: candidate) { continue }
+                    matches.append(candidate)
                 }
             }
         }
@@ -88,11 +91,11 @@ struct HoloCureSaves {
     private func shared() throws -> (save: Save, link: URL)? {
         let links = try managedFolders().filter { try DefaultState.type($0) == .typeSymbolicLink }
         guard !links.isEmpty else { return nil }
-        let save = try source()
-        guard links.count == 1, let link = links.first,
-              link.deletingLastPathComponent().lastPathComponent == save.scope,
-              try files.destinationOfSymbolicLink(atPath: link.path) == target(for: save),
-              sameDirectory(link, save.folder) else {
+        guard links.count == 1, let link = links.first else {
+            throw ManagerError("Several managed HoloCure folder links exist. Reveal the prefix to inspect them.")
+        }
+        let save = try source(for: link)
+        guard sameDirectory(link, save.folder) else {
             throw ManagerError("The managed HoloCure folder has an unrecognised link. Reveal the prefix to inspect it.")
         }
         return (save, link)

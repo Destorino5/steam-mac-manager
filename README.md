@@ -34,10 +34,12 @@ If an upstream release changes the required native bridge, supported Wine patche
 
 In **Prefixes**, turn **Share local saves across compatibility tools by default** on or off. A game’s **Save Sharing → Stop Sharing…** keeps an independent copy in every initialized tool. Use **Share From This Tool…** to resume from a particular checkpoint or opt in while the global default is off. Differing independent progress can be recovered with **Reveal Previous Saves**. The bundled Windows-profile save catalog covers 15,285 Steam app IDs. For another title, use **Add Save Folder…** to select its own folder under AppData, Documents or Saved Games. [Save-location data from Ludusavi and PCGamingWiki](https://github.com/mtkennerly/ludusavi-manifest)
 
+HoloCure can have Steam Cloud folders in both AppData/Local and AppData/LocalLow. SMM uses the complete save from Local when it contains progress, and recognizes older prefixes whose only progress is in LocalLow. The Switch Report shows which folder each tool uses. Steam keeps its own Auto-Cloud markers.
+
 For a CrossOver FEX translator failure, **Repair CrossOver FEX…** can restore matching registry settings from the local template. **Archive Default & Start Fresh** retains the old prefix and its local saves. The managed FEX runner checks the known affected selectors before launch.
 
 **Status → Restore Previous Steam Setup…** restores the backed-up Steam launcher and stock declarations. The manager retains game data, staged builds and earlier registration backups. After restoring, select the appropriate tool for affected games in Steam.
 
 ## Releases and source
 
-Each release includes a [Mac acceptance checklist](releases/v0.1.0-alpha.13.md). [Feature research and test history](https://github.com/Destorino5/steam-mac-manager/tree/feature/research-notproton-hadron/research) are retained on their own branch. SMM’s bundled compatibility component is adapted from the open-source NotProton integration. Its corresponding source and notices ship inside the app. [Component credits and build instructions](Provider/NOTICE.md)
+Each release includes a [Mac acceptance checklist](releases/v0.1.0-alpha.14.md). [Feature research and test history](https://github.com/Destorino5/steam-mac-manager/tree/feature/research-notproton-hadron/research) are retained on their own branch. SMM’s bundled compatibility component is adapted from the open-source NotProton integration. Its corresponding source and notices ship inside the app. [Component credits and build instructions](Provider/NOTICE.md)

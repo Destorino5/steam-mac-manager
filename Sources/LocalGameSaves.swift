@@ -15,6 +15,7 @@ struct LocalGameSaves {
         let family: SaveFamily
         let before: Snapshot
         let wanted: Snapshot
+        var holoFolder: String? = nil
     }
     struct Record: Codable {
         var mode = Mode.automatic
@@ -45,11 +46,25 @@ struct LocalGameSaves {
         if let type = try DefaultState.type(store), type != .typeDirectory { throw ManagerError("The save-sharing directory points elsewhere.") }
         guard let type = try DefaultState.type(recordURL) else { return Record() }
         guard type == .typeRegular else { throw ManagerError("The save-sharing record is not a regular file.") }
-        let r = try JSONDecoder().decode(Record.self, from: Data(contentsOf: recordURL))
-        for snapshot in [r.current, r.pending?.before, r.pending?.wanted].compactMap({ $0 }) {
+        var r = try JSONDecoder().decode(Record.self, from: Data(contentsOf: recordURL))
+        for snapshot in [r.current, r.pending?.before, r.pending?.wanted].compactMap({ $0 }) + Array(r.seen.values) {
             guard snapshot.allSatisfy({ SaveLocations.valid($0.key) && validHash($0.value) }) else {
                 throw ManagerError("The saved checkpoint has an unrecognised path or fingerprint.")
             }
+        }
+        // Alpha.13 could have included Steam's per-directory marker even in an
+        // interrupted copy. Never replay or remove that file on upgrade.
+        func gameFiles(_ snapshot: Snapshot) -> Snapshot { snapshot.filter { !SaveLocations.isSteamMarker($0.key) } }
+        if let old = r.current {
+            let clean = gameFiles(old)
+            r.current = !old.isEmpty && clean.isEmpty ? nil : clean
+        }
+        r.seen = r.seen.mapValues(gameFiles)
+        if let pending = r.pending {
+            if let folder = pending.holoFolder, !Self.holoFolders.contains(folder) {
+                throw ManagerError("The saved HoloCure destination is unrecognised.")
+            }
+            r.pending = Pending(family: pending.family, before: gameFiles(pending.before), wanted: gameFiles(pending.wanted), holoFolder: pending.holoFolder)
         }
         return r
     }
@@ -62,8 +77,21 @@ struct LocalGameSaves {
             var lines = ["Local save sharing = " + policy]
             if let last = r.last { lines.append("Last shared save tool = " + last.title) }
             if let checkpoint = r.current { lines.append("Local checkpoint files = " + String(checkpoint.count)) }
+            if game.id == HoloCureSaves.appID {
+                for family in SaveFamily.allCases {
+                    guard let profile = try SaveLocations.profile(family, game: game) else { continue }
+                    let used = try holoFolder(in: profile)
+                    for root in Self.holoFolders {
+                        let candidate = try SaveLocations.destination(root + "/save_n.dat", in: profile, createParents: false)
+                        if try DefaultState.type(candidate) == .typeRegular {
+                            let hash = try Release.digest(candidate)
+                            lines.append("\(family.title) \(root)/save_n.dat = \(hash.prefix(19))" + (root == used ? " (selected)" : " (kept separately)"))
+                        }
+                    }
+                }
+            }
             if r.pending != nil { lines.append("Local checkpoint handover = pending") }
-            if lastError() != nil { lines.append("Save sharing needs attention in Prefixes.") }
+            if let problem = lastError() { lines.append("Last save-sharing message = " + problem) }
             return lines
         } catch { return ["Local save sharing record could not be read."] }
     }
@@ -106,17 +134,54 @@ struct LocalGameSaves {
     }
 
     func patterns(_ r: Record) throws -> [String] { try SaveLocations.patterns(game.id, support: support) + r.folders }
-    private func contents(_ family: SaveFamily, _ rules: [String]) throws -> Contents {
-        let found = try SaveLocations.scan(SaveLocations.profile(family, game: game), patterns: rules)
-        guard game.id == HoloCureSaves.appID else { return found }
-        var normalized = Contents()
-        for (key, file) in found {
-            let old = "AppData/LocalLow/HoloCure/"
-            let logical = key.lowercased().hasPrefix(old.lowercased()) ? "AppData/Local/HoloCure/" + String(key.dropFirst(old.count)) : key
-            guard normalized[logical] == nil else { throw ManagerError("Two HoloCure folders contain the same save. Both were kept.") }
-            normalized[logical] = file
+    private static let holoLocal = "AppData/Local/HoloCure"
+    private static let holoLow = "AppData/LocalLow/HoloCure"
+    private static let holoFolders = [holoLocal, holoLow]
+
+    // The Windows game normally uses Local. Some older prefixes have their only
+    // checkpoint in LocalLow. Pick a whole save set so its backups stay together.
+    private func holoFolder(in profile: URL?) throws -> String? {
+        guard game.id == HoloCureSaves.appID, let profile else { return nil }
+        for folder in Self.holoFolders {
+            let file = try SaveLocations.destination(folder + "/save_n.dat", in: profile, createParents: false)
+            if try DefaultState.type(file) == .typeRegular,
+               ((try files.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.uint64Value ?? 0) > 0 { return folder }
         }
-        return normalized
+        return Self.holoLocal
+    }
+
+    private func contents(in profile: URL?, rules: [String], folder: String?) throws -> Contents {
+        guard let folder else { return try SaveLocations.scan(profile, patterns: rules) }
+        // The unselected Auto-Cloud root stays independent, including when an
+        // alpha.13 installation added it again as a custom folder with another case.
+        let extra = rules.filter { path in
+            !Self.holoFolders.contains { root in path.caseInsensitiveCompare(root) == .orderedSame || path.lowercased().hasPrefix(root.lowercased() + "/") }
+        }
+        let found = try SaveLocations.scan(profile, patterns: [folder] + extra)
+        var result = Contents()
+        for (key, file) in found {
+            let isHolo = key.lowercased().hasPrefix(folder.lowercased() + "/")
+            result[isHolo ? Self.holoLocal + key.dropFirst(folder.count) : key] = file
+        }
+        return result
+    }
+
+    private func contents(_ family: SaveFamily, _ rules: [String]) throws -> Contents {
+        let profile = try SaveLocations.profile(family, game: game)
+        return try contents(in: profile, rules: rules, folder: holoFolder(in: profile))
+    }
+
+    private func sourceContents(_ family: SaveFamily, _ rules: [String]) throws -> Contents {
+        let profile = try SaveLocations.profile(family, game: game)
+        let local = try contents(in: profile, rules: rules, folder: holoFolder(in: profile))
+        guard game.id == HoloCureSaves.appID, family != .hadron, !hasProgress(local),
+              let profile, profile.lastPathComponent.caseInsensitiveCompare("crossover") == .orderedSame else { return local }
+        // An old WineCX profile can be empty while Steam already restored progress
+        // to its separate physical steamuser directory. Import that copy read-only.
+        let cloud = profile.deletingLastPathComponent().appendingPathComponent("steamuser")
+        guard try DefaultState.type(cloud) == .typeDirectory else { return local }
+        let restored = try contents(in: cloud, rules: rules, folder: holoFolder(in: cloud))
+        return hasProgress(restored) ? restored : local
     }
     private func hasProgress(_ data: Contents) -> Bool {
         if game.id != HoloCureSaves.appID { return !data.isEmpty }
@@ -124,16 +189,6 @@ struct LocalGameSaves {
             file.url.lastPathComponent.caseInsensitiveCompare("save_n.dat") == .orderedSame &&
                 ((try? files.attributesOfItem(atPath: file.url.path)[.size] as? NSNumber)?.intValue ?? 0) > 0
         }
-    }
-
-    private func physicalKey(_ key: String, profile: URL) throws -> String {
-        let local = "AppData/Local/HoloCure"
-        if game.id == HoloCureSaves.appID, key.lowercased().hasPrefix(local.lowercased() + "/"),
-           try DefaultState.type(SaveLocations.destination(local, in: profile, createParents: false)) == nil,
-           try DefaultState.type(SaveLocations.destination("AppData/LocalLow/HoloCure", in: profile, createParents: false)) == .typeDirectory {
-            return "AppData/LocalLow/HoloCure" + key.dropFirst(local.count)
-        }
-        return key
     }
 
     private func snapshot(_ contents: Contents) -> Snapshot { contents.mapValues(\.hash) }
@@ -190,9 +245,20 @@ struct LocalGameSaves {
     private func replay(_ r: inout Record) throws {
         guard let p = r.pending else { return }
         guard let profile = try SaveLocations.profile(p.family, game: game) else { throw ManagerError("The destination Windows profile is missing.") }
+        var folder = p.holoFolder
+        if folder == nil && game.id == HoloCureSaves.appID {
+            // Resume an alpha.13 transaction in the directory that version used.
+            let local = try SaveLocations.destination(Self.holoLocal, in: profile, createParents: false)
+            let low = try SaveLocations.destination(Self.holoLow, in: profile, createParents: false)
+            folder = try DefaultState.type(local) == nil && DefaultState.type(low) == .typeDirectory ? Self.holoLow : Self.holoLocal
+        }
         for key in Set(p.before.keys).union(p.wanted.keys).sorted() {
             let wanted = p.wanted[key]
-            let dest = try SaveLocations.destination(physicalKey(key, profile: profile), in: profile, createParents: wanted != nil)
+            let physicalKey: String
+            if let folder, key.lowercased().hasPrefix(Self.holoLocal.lowercased() + "/") {
+                physicalKey = folder + key.dropFirst(Self.holoLocal.count)
+            } else { physicalKey = key }
+            let dest = try SaveLocations.destination(physicalKey, in: profile, createParents: wanted != nil)
             let type = try DefaultState.type(dest)
             guard type == nil || type == .typeRegular else { throw ManagerError("The local save \(key) points elsewhere.") }
             let actual = try type == nil ? nil : Release.digest(dest)
@@ -230,7 +296,8 @@ struct LocalGameSaves {
     }
 
     private func apply(_ wanted: Snapshot, to family: SaveFamily, rules: [String], record r: inout Record, explicit: Bool = false) throws {
-        let local = try contents(family, rules)
+        let profile = try SaveLocations.profile(family, game: game), folder = try holoFolder(in: profile)
+        let local = try contents(in: profile, rules: rules, folder: folder)
         var wantedSpelling = [String: String]()
         for key in wanted.keys {
             guard wantedSpelling.updateValue(key, forKey: key.lowercased()) == nil else { throw ManagerError("Ambiguous save names in the shared checkpoint.") }
@@ -245,7 +312,7 @@ struct LocalGameSaves {
         // a readable backup before the first write, including when the player picks a source.
         if explicit || before != r.seen[family.rawValue] { try preserve(local, family: family) }
         _ = try capture(local)
-        r.pending = Pending(family: family, before: before, wanted: wanted)
+        r.pending = Pending(family: family, before: before, wanted: wanted, holoFolder: folder)
         try save(r)
         try replay(&r)
     }
@@ -258,11 +325,11 @@ struct LocalGameSaves {
 
     private func seed(_ selected: SaveFamily, rules: [String], record r: inout Record) throws {
         guard r.current == nil else { return }
-        let selectedData = try contents(selected, rules)
+        let selectedData = try sourceContents(selected, rules)
         if hasProgress(selectedData) { r.current = try capture(selectedData); return }
         var candidate: Contents?
         for family in SaveFamily.allCases where family != selected {
-            let other = try contents(family, rules)
+            let other = try sourceContents(family, rules)
             if !hasProgress(other) { continue }
             if let candidate, snapshot(candidate) != snapshot(other) {
                 throw ManagerError("Two existing tools have different saves. In Prefixes choose Share From This Tool on the checkpoint you want.")
@@ -277,7 +344,7 @@ struct LocalGameSaves {
     private func refreshLast(_ r: inout Record, rules: [String]) throws {
         guard let last = r.last, try SaveLocations.profile(last, game: game) != nil else { return }
         let live = try contents(last, rules), current = snapshot(live)
-        if !current.isEmpty, hasProgress(live) || r.current != nil, current != r.seen[last.rawValue] {
+        if !current.isEmpty, hasProgress(live) || (game.id != HoloCureSaves.appID && r.current != nil), current != r.seen[last.rawValue] {
             r.current = try capture(live)
             r.seen[last.rawValue] = current
         }
@@ -323,7 +390,7 @@ struct LocalGameSaves {
                 }
             } else { try replay(&r) }
             if enabled {
-                let source = try contents(family, rules)
+                let source = try sourceContents(family, rules)
                 guard hasProgress(source) else { throw ManagerError("This tool has no checkpoint in the selected locations yet.") }
                 // The user has explicitly chosen this tool's copy.
                 if let previous = r.current, previous != snapshot(source), !previous.isEmpty {
@@ -404,9 +471,11 @@ struct LocalGameSaves {
             if try SaveLocations.profile(family, game: game) != nil {
                 let local = try contents(family, rules)
                 let value = snapshot(local)
-                if let known = r.seen[family.rawValue], !value.isEmpty, value != known, value != wanted {
-                    if wanted == known { r.current = try capture(local) }
-                    else { throw ManagerError("Two tools have independently updated saves. Use Share From This Tool in Prefixes to choose your checkpoint.") }
+                if let known = r.seen[family.rawValue], value != known, wanted == known, hasProgress(local) {
+                    // Only this prefix advanced while the game was closed. If both
+                    // sides changed, apply keeps this independent copy in Backups
+                    // before delivering the active shared checkpoint.
+                    r.current = try capture(local)
                 }
                 if let checkpoint = r.current { try apply(checkpoint, to: family, rules: rules, record: &r) }
             } else if !wanted.isEmpty { throw ManagerError("The runtime did not create a Windows profile. The shared checkpoint was kept.") }
@@ -417,7 +486,7 @@ struct LocalGameSaves {
             do {
                 if try SaveLocations.profile(family, game: game) != nil {
                     let live = try contents(family, rules)
-                    if (status == 0 || !live.isEmpty) && (r.current != nil || hasProgress(live)) {
+                    if (status == 0 || !live.isEmpty) && (hasProgress(live) || (game.id != HoloCureSaves.appID && r.current != nil)) {
                         r.current = try capture(live)
                         r.seen[family.rawValue] = r.current
                         try save(r); try collect(r)

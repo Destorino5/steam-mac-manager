@@ -164,6 +164,19 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     try check(try launch(cxID, saveGame).0 == 29, "registered CrossOver receives the checkpoint")
     try check(try String(contentsOf: SaveFamily.crossover.prefix(saveGame).appendingPathComponent(saveName), encoding: .utf8) == "Bridgeplay second", "manager-free Hadron to Bridgeplay to CrossOver round trip")
 
+    let cloudGame = support.appendingPathComponent("Cloud fixture/steamapps/compatdata/2420510")
+    for family in [SaveFamily.crossover, .hadron] {
+        let prefix = family.prefix(cloudGame)
+        try write("ready", prefix.appendingPathComponent(family == .hadron ? ".hadron-prefix-ready" : "system.reg"))
+        for scope in ["Local", "LocalLow"] {
+            try write("Steam " + scope, prefix.appendingPathComponent("drive_c/users/steamuser/AppData/" + scope + "/HoloCure/steam_autocloud.vdf"))
+        }
+        try write(family == .crossover ? "50 coins" : "20 coins", prefix.appendingPathComponent(saveName))
+    }
+    try check(try launch("smm-proton-cx-fex-preview-" + fx, cloudGame).0 == 29, "FEX Preview starts with both Auto-Cloud roots")
+    try check(try launch(hadronPrefix + second, cloudGame).0 == 23, "the Hadron 0.4.1 game process starts after the FEX switch")
+    try check(try String(contentsOf: SaveFamily.hadron.prefix(cloudGame).appendingPathComponent(saveName), encoding: .utf8) == "50 coins", "Hadron sees CrossOver's 50-coin fixture")
+
     try check(try launch(cxID, gameB, options).0 == 29, "switch back to CrossOver")
     let crossArgs = try String(contentsOf: gameB.appendingPathComponent("selected-cross"), encoding: .utf8)
     try check(!crossArgs.contains("SMM_BRIDGEPLAY_") && crossArgs.contains("two words"), "Bridgeplay options stay out of CrossOver")

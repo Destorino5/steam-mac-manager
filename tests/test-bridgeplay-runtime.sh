@@ -54,6 +54,10 @@ managed = base / "smm-bridgeplay"
 source = base / "smm-hadron/pfx/drive_c/users/steamuser/AppData/Local/HoloCure/save_n.dat"
 source.parent.mkdir(parents=True)
 source.write_text("Hadron checkpoint")
+for scope in ("Local", "LocalLow"):
+    marker = base / "smm-hadron/pfx/drive_c/users/steamuser/AppData" / scope / "HoloCure/steam_autocloud.vdf"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("Steam " + scope)
 try:
     subprocess.run([entry, "runinprefix", "cmd.exe", "/d", "/c", r"type %LOCALAPPDATA%\HoloCure\save_n.dat>C:\smm-launch-check.txt"],
                    env=env, cwd=install, timeout=240, check=True)

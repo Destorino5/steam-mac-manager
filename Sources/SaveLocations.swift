@@ -34,7 +34,7 @@ enum SaveLocations {
 
     static let revision = "d175aa02c064ec43f444bed427cc83c1e39e481f"
     static func registrationMarker(_ support: URL) -> URL {
-        support.appendingPathComponent("Steam Mac Manager/local-save-runner-v1.ready")
+        support.appendingPathComponent("Steam Mac Manager/local-save-runner-v2.ready")
     }
 
     static func catalog(_ support: URL) -> URL {
@@ -114,8 +114,12 @@ enum SaveLocations {
             }
             return local
         }
-        if let preferred = directories.first(where: { $0.lastPathComponent == "steamuser" }) { return preferred }
-        if let crossover = directories.first(where: { $0.lastPathComponent == "crossover" }) { return crossover }
+        // Older WineCX prefixes keep their actual Windows user in crossover even if
+        // Steam has separately created a real steamuser directory for Auto-Cloud.
+        let preferred = family == .hadron ? ["steamuser", "crossover"] : ["crossover", "steamuser"]
+        for name in preferred {
+            if let dir = directories.first(where: { $0.lastPathComponent.caseInsensitiveCompare(name) == .orderedSame }) { return dir }
+        }
         guard directories.count <= 1 else { throw UnsupportedProfile("This prefix has several Windows profiles. Select the profile used by the game before sharing.") }
         return directories.first
     }
@@ -125,10 +129,17 @@ enum SaveLocations {
         let hash: String
     }
 
+    // Valve writes this bookkeeping file into every configured Auto-Cloud root.
+    // It belongs to that particular Steam account and directory.
+    static func isSteamMarker(_ key: String) -> Bool {
+        key.split(separator: "/").last?.lowercased() == "steam_autocloud.vdf"
+    }
+
     static func scan(_ profile: URL?, patterns: [String]) throws -> [String: File] {
         guard let profile else { return [:] }
         var result = [String: File](), spellings = [String: String]()
         func visit(_ item: URL, _ parts: ArraySlice<Substring>, _ relative: String) throws {
+            if isSteamMarker(relative) { return }
             guard let type = try DefaultState.type(item) else { return }
             if type == .typeSymbolicLink {
                 throw UnsupportedProfile("The save path \(relative) points elsewhere. Choose a physical save folder or stop sharing this game.")
