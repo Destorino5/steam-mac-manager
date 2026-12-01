@@ -7,6 +7,13 @@ extension Bundle {
     static var module: Bundle = .main
 }
 
+extension String.LocalizationValue.StringInterpolation {
+    // Older Foundation SDKs require a String when formatting an abbreviated digest.
+    mutating func appendInterpolation(_ value: Substring) {
+        appendInterpolation(String(value))
+    }
+}
+
 enum AppLog {
     static func note(_ message: String) {
         FileHandle.standardError.write(Data((message + "\n").utf8))
