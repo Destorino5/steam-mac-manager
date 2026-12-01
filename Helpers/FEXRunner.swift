@@ -52,7 +52,7 @@ import Foundation
         }
         let folder = build.folder(in: BridgeplayBuild.store(in: support))
         // Keep the running selection available until the upstream launch exits.
-        let use = open(folder.appendingPathComponent("use.lock").path, O_RDONLY | O_NOFOLLOW)
+        let use = open(folder.appendingPathComponent("use.lock").path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
         guard use >= 0 else { throw ManagerError("The selected WineCX build moved. Select an enabled build.") }
         defer { close(use) }
         guard flock(use, LOCK_SH | LOCK_NB) == 0, build.ready(in: folder) else { throw ManagerError("The selected WineCX build is being disabled.") }
@@ -83,7 +83,7 @@ import Foundation
         for (key, value) in variables {
             guard setenv(key, value, 1) == 0 else { throw POSIXError(.ENOMEM) }
         }
-        try execute(folder.appendingPathComponent("tool/run"), actual)
+        try execute(folder.appendingPathComponent("tool/run"), actual, holding: use)
     }
 
     private static func checkFEX(support: URL, build: String, verb: String) throws {
@@ -101,10 +101,17 @@ import Foundation
         }
     }
 
-    private static func execute(_ file: URL, _ args: [String]) throws -> Never {
+    private static func execute(_ file: URL, _ args: [String], holding lock: Int32? = nil) throws -> Never {
         let argv = ([file.path] + args).map { strdup($0) } + [nil]
         defer { for word in argv { free(word) } }
         guard argv.dropLast().allSatisfy({ $0 != nil }) else { throw POSIXError(.ENOMEM) }
+        if let lock {
+            let child = argv.withUnsafeBufferPointer { smm_start_child(file.path, $0.baseAddress!, lock) }
+            guard child >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            let status = smm_wait_for_child(child)
+            guard status >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            exit(status)
+        }
         _ = argv.withUnsafeBufferPointer { execv(file.path, $0.baseAddress!) }
         throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
     }

@@ -1,22 +1,16 @@
 // Installed at Builds/<build>/scripts/steam-run. Steam's existing adapter supplies the
 // managed compatdata path. Hold a shared lock in the parent until the upstream runner ends.
-#include <errno.h>
+#include "ManagedChild.h"
 #include <fcntl.h>
 #include <limits.h>
 #include <mach-o/dyld.h>
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
-static volatile sig_atomic_t child_pid;
-static void forward(int signo) {
-    if (child_pid > 0) kill((pid_t)child_pid, signo);
-}
 static void fail(const char *message) {
     fprintf(stderr, "Steam Mac Manager: %s\n", message);
     exit(1);
@@ -49,28 +43,9 @@ int main(int argc, char **argv) {
     if (setenv("HADRON_SUPPORT", support, 1) || setenv("HADRON_RUNTIME_CHOSEN", "1", 1))
         fail("Could not select this Hadron runtime.");
 
-    // Steam can terminate the tool. Pass signals on and preserve the child's exit status.
-    const int signals[] = { SIGTERM, SIGINT, SIGHUP, SIGQUIT };
-    sigset_t blocked, original;
-    sigemptyset(&blocked);
-    for (size_t i = 0; i < sizeof signals / sizeof *signals; ++i) sigaddset(&blocked, signals[i]);
-    if (sigprocmask(SIG_BLOCK, &blocked, &original)) fail("Could not prepare the launch.");
-    pid_t pid = fork();
+    argv[0] = upstream;
+    pid_t pid = smm_start_child(upstream, argv, fd);
     if (pid < 0) fail("Could not start Hadron.");
-    if (pid == 0) {
-        close(fd);
-        sigprocmask(SIG_SETMASK, &original, NULL);
-        argv[0] = upstream;
-        execv(upstream, argv);
-        perror("Steam Mac Manager: cannot start upstream Hadron");
-        _exit(126);
-    }
-    child_pid = pid;
-    struct sigaction action = {0};
-    action.sa_handler = forward;
-    sigemptyset(&action.sa_mask);
-    for (size_t i = 0; i < sizeof signals / sizeof *signals; ++i) sigaction(signals[i], &action, NULL);
-    sigprocmask(SIG_SETMASK, &original, NULL);
 
     // Record only the build and verb in the managed game folder; argv may contain private paths.
     const char *data = getenv("STEAM_COMPAT_DATA_PATH");
@@ -85,7 +60,7 @@ int main(int argc, char **argv) {
             unlink(temp);
         }
     }
-    int status;
-    while (waitpid(pid, &status, 0) < 0) if (errno != EINTR) fail("Could not wait for Hadron.");
-    return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+    int status = smm_wait_for_child(pid);
+    if (status < 0) fail("Could not wait for Hadron.");
+    return status;
 }
