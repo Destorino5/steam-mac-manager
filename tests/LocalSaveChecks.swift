@@ -108,12 +108,12 @@ func checkLocalSaveSharing(in root: URL) throws {
         try write("51 coins", progress(split, .hadron))
     }
     try launch(split, .crossover) { try check(try read(progress(split, .crossover)) == "51 coins", "Hadron changes return to CrossOver FEX") }
-    let old = split.game.archiveRoot.appendingPathComponent("HoloCure-2026-11-30T10-00-00Z-" + UUID().uuidString)
-    try write("legacy", old.appendingPathComponent("Default/SAVE_N.DAT"))
-    try write("marker", old.appendingPathComponent("Hadron/steam_autocloud.vdf"))
+    let legacyArchive = split.game.archiveRoot.appendingPathComponent("HoloCure-2026-11-30T10-00-00Z-" + UUID().uuidString)
+    try write("legacy", legacyArchive.appendingPathComponent("Default/SAVE_N.DAT"))
+    try write("marker", legacyArchive.appendingPathComponent("Hadron/steam_autocloud.vdf"))
     try write("unpublished", split.backupRoot.appendingPathComponent(".new-pending/save_n.dat"))
     try write("registry backup", split.game.archiveRoot.appendingPathComponent("FEX-registry-backup/system.reg"))
-    try files.createSymbolicLink(at: split.backupRoot.appendingPathComponent("Hadron-" + UUID().uuidString), withDestinationURL: old)
+    try files.createSymbolicLink(at: split.backupRoot.appendingPathComponent("Hadron-" + UUID().uuidString), withDestinationURL: legacyArchive)
     let originals = try split.previousSaves()
     try check(originals.count == 2 && originals.contains { $0.family == .hadron && (try? read($0.folder.appendingPathComponent(local + "/save_n.dat"))) == "20 coins" }
               && originals.contains { $0.family == .crossover && (try? read($0.folder.appendingPathComponent("SAVE_N.DAT"))) == "legacy" }, "history finds the 20-coin backup and earlier Crossover save and skips unrelated, incomplete or linked folders")

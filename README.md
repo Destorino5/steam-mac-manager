@@ -42,4 +42,4 @@ For a CrossOver FEX translator failure, **Repair CrossOver FEX…** can restore 
 
 ## Releases and source
 
-Each release includes a [Mac acceptance checklist](releases/v0.1.0-alpha.15.md). [Feature research and test history](https://github.com/Destorino5/steam-mac-manager/tree/feature/research-notproton-hadron/research) are retained on their own branch. SMM’s bundled compatibility component is adapted from the open-source NotProton integration. Its corresponding source and notices ship inside the app. [Component credits and build instructions](Provider/NOTICE.md)
+Each release includes a [Mac acceptance checklist](releases/v0.1.0-alpha.16.md). [Feature research and test history](https://github.com/Destorino5/steam-mac-manager/tree/feature/research-notproton-hadron/research) are retained on their own branch. SMM’s bundled compatibility component is adapted from the open-source NotProton integration. Its corresponding source and notices ship inside the app. [Component credits and build instructions](Provider/NOTICE.md)
