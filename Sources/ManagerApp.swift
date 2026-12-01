@@ -20,6 +20,7 @@ private func requireSteamClosed() throws {
 
 @MainActor
 final class Manager: ObservableObject {
+    @Published var automaticSaves = true
     @Published var choicesEnabled = false
     @Published var host = SteamHost.absent
     @Published var checkingReleases = false
@@ -64,6 +65,7 @@ final class Manager: ObservableObject {
 
     func refresh() {
         let config = integration
+        automaticSaves = LocalGameSaves.automatic(in: support)
         choicesEnabled = steamChoices.enabled
         host = config.host
         let versions = HadronVersions(config: config)
@@ -293,14 +295,38 @@ final class Manager: ObservableObject {
         }
     }
 
+    func setAutomaticSaves(_ enabled: Bool) {
+        do {
+            try LocalGameSaves.setAutomatic(enabled, in: support)
+            automaticSaves = enabled
+        } catch { message = error.localizedDescription }
+    }
+
+    func addSaveFolder(_ prefix: GamePrefix) {
+        guard let family = prefix.saveFamily else { return }
+        do { try requireSteamQuit() } catch { message = error.localizedDescription; return }
+        let picker = NSOpenPanel()
+        picker.canChooseFiles = false
+        picker.canChooseDirectories = true
+        picker.allowsMultipleSelection = false
+        picker.title = "Choose this game's Windows save folder"
+        picker.directoryURL = (try? SaveLocations.profile(family, game: prefix.state)) ?? prefix.url
+        guard picker.runModal() == .OK, let folder = picker.url else { return }
+        do {
+            try LocalGameSaves(game: prefix.state, support: support).addFolder(folder, family: family)
+            message = "Added this folder to the game's local save locations."
+            refresh()
+        } catch { message = error.localizedDescription }
+    }
+
     enum Recovery: String {
         case archive = "Archive Default & Start Fresh", restore = "Restore Archive"
         case finish = "Finish Interrupted Operation", fex = "Repair CrossOver FEX"
-        case share = "Share HoloCure Save with Hadron", unshare = "Stop Sharing HoloCure Save"
+        case share = "Share From This Tool", unshare = "Stop Sharing"
         var detail: String {
             switch self {
-            case .share: return "Use the current CrossOver save in both tools on this Mac. The manager backs up the Default HoloCure folder and keeps any existing Hadron folder alongside it. Both tools then open the same local progress. Quit Steam and the game first."
-            case .unshare: return "Hadron receives an independent copy of today's shared progress. Future saves stay in the tool you choose. Your original sharing backup remains available."
+            case .share: return "Use this tool’s local checkpoint for CrossOver, Hadron and Bridgeplay. SMM keeps a backup of differing independent saves before replacing them. Quit Steam and the game first."
+            case .unshare: return "Each initialized tool receives a physical copy of the current checkpoint. Future progress stays with that tool. This game stays opted out until you enable sharing again."
             case .archive: return "The app moves this game's Default prefix and NotProton records, including its launch log, into a dated archive. CrossOver creates a fresh prefix on its next launch. Local-only saves stay in the archive. Wait for Steam Cloud to finish, then quit Steam."
             case .restore: return "The app returns this archive's prefix, local saves and NotProton records to Default. If a new Default already exists, archive it first."
             case .finish: return "The app completes the moves recorded for this game. Quit Steam before continuing."
@@ -314,9 +340,6 @@ final class Manager: ObservableObject {
         let alert = NSAlert()
         alert.messageText = "\(action.rawValue) for app \(prefix.appID)?"
         alert.informativeText = action.detail
-        if action == .archive, prefix.appID == HoloCureSaves.appID {
-            alert.informativeText += " If HoloCure shares its save, Hadron keeps an independent copy of the current progress."
-        }
         alert.addButton(withTitle: action.rawValue); alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         let check = FEXCheck(game: prefix.state, support: support)
@@ -324,14 +347,12 @@ final class Manager: ObservableObject {
             try self.requireSteamQuit()
             return try await Task.detached {
                 switch action {
-                case .share:
-                    if let backup = try HoloCureSaves(game: prefix.state).enable() {
-                        return "HoloCure now uses the Default save in both tools. Previous files are in \(backup.path)."
-                    }
-                    return "Hadron already shares the Default HoloCure save."
-                case .unshare:
-                    let changed = try HoloCureSaves(game: prefix.state).disable()
-                    return changed ? "Both tools now have independent copies of the current HoloCure save." : "HoloCure already uses independent folders."
+                case .share, .unshare:
+                    guard let family = prefix.saveFamily else { throw ManagerError("Select a live game prefix.") }
+                    let sharing = LocalGameSaves(game: prefix.state, support: check.support)
+                    try sharing.setSharing(from: family, enabled: action == .share)
+                    return action == .share ? "All managed tools can now use the checkpoint from " + family.title + "." :
+                        "Sharing is stopped for this game. Its initialized tools have independent saves."
                 case .archive:
                     let archive = try prefix.state.startFresh()
                     return "Default is archived in \(archive.lastPathComponent). Reopen Steam and select the same CrossOver variant."
@@ -460,7 +481,13 @@ struct ManagerWindow: View {
                             if manager.bridgeplayBuilds.isEmpty {
                                 Text("WineCX requires macOS 26 or later and Rosetta 2.").font(.callout)
                             } else { Text("Enabled WineCX  " + manager.bridgeplayBuilds.map(\.rawValue).joined(separator: ", ")).font(.callout) }
-                        } else { Text("Installed app  \(current)     Latest  \(latest)").font(.callout.monospacedDigit()) }
+                        } else {
+                            if engine == .hadron {
+                                Link("Hadron by David Andrews (Broyojo) and contributors", destination: URL(string: "https://github.com/Broyojo/hadron")!)
+                                    .font(.callout)
+                            }
+                            Text("Installed app  \(current)     Latest  \(latest)").font(.callout.monospacedDigit())
+                        }
                         if engine == .hadron {
                             if !manager.hadronBuilds.isEmpty {
                                 Text("Staged releases  " + manager.hadronBuilds.map(\.version).joined(separator: ", ")).font(.callout)
@@ -510,12 +537,24 @@ struct ManagerWindow: View {
     }
 
     @ViewBuilder private var prefixList: some View {
+        Toggle("Share local saves across compatibility tools by default",
+               isOn: Binding(get: { manager.automaticSaves }, set: { manager.setAutomaticSaves($0) }))
+        Text("Supported games carry their checkpoint to the next tool on this Mac. Each game can opt out in Save Sharing.")
+            .font(.callout).foregroundStyle(.secondary)
         if manager.prefixes.isEmpty { Text("Steam game prefixes appear after a Windows game first runs. Connect any external Steam library, then refresh.").foregroundStyle(.secondary) }
         ForEach(manager.prefixes) { prefix in
             GroupBox {
                 HStack {
                     VStack(alignment: .leading) {
                         Text("App \(prefix.appID) · \(prefix.label)").font(.headline)
+                        if prefix.saveFamily != nil {
+                            let sharing = LocalGameSaves(game: prefix.state, support: manager.support)
+                            let mode = (try? sharing.read().mode) ?? .automatic
+                            Text(mode == .off ? "Local save sharing stopped" : mode == .on ? "Local save sharing enabled" :
+                                 (manager.automaticSaves ? "Local saves follow the sharing default (on)" : "Local saves follow the sharing default (off)"))
+                                .font(.caption).foregroundStyle(.secondary)
+                            if let problem = sharing.lastError() { Text(problem).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
+                        }
                         Text(prefix.url.path).lineLimit(2).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                     }
                     Spacer()
@@ -532,17 +571,21 @@ struct ManagerWindow: View {
                         Button(action.rawValue + "…") { manager.recover(prefix, using: action) }.disabled(manager.busy != nil)
                     } else {
                         Button("Back Up…") { manager.backup(prefix) }.disabled(manager.busy != nil || !files.fileExists(atPath: prefix.url.path))
+                        Menu("Save Sharing") {
+                            Button("Share From This Tool…") { manager.recover(prefix, using: .share) }
+                            Button("Stop Sharing…") { manager.recover(prefix, using: .unshare) }
+                            Button("Add Save Folder…") { manager.addSaveFolder(prefix) }
+                            let saved = LocalGameSaves(game: prefix.state, support: manager.support).backupRoot
+                            if files.fileExists(atPath: saved.path) {
+                                Button("Reveal Previous Saves") { NSWorkspace.shared.activateFileViewerSelecting([saved]) }
+                            }
+                        }.fixedSize().disabled(manager.busy != nil)
                         if prefix.label == "Bridgeplay (managed)" {
                             Button("Archive & Start Fresh…") { bridgeplayPrefix = prefix }.disabled(manager.busy != nil)
                         } else {
                             Menu("Game State") {
                                 Button("Copy Switch Report") { manager.copySwitchReport(prefix) }
                                 if prefix.label == "Default" {
-                                    if prefix.appID == HoloCureSaves.appID {
-                                        Button("Share HoloCure Save with Hadron…") { manager.recover(prefix, using: .share) }
-                                        Button("Stop Sharing HoloCure Save…") { manager.recover(prefix, using: .unshare) }
-                                        Divider()
-                                    }
                                     Button("Repair CrossOver FEX…") { manager.recover(prefix, using: .fex) }
                                     Button("Archive Default & Start Fresh…") { manager.recover(prefix, using: .archive) }
                                 }

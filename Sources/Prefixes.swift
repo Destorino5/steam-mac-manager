@@ -8,6 +8,14 @@ struct GamePrefix: Identifiable {
     let state: DefaultState
     var archivePhase: DefaultState.Phase? = nil
     var id: String { url.path }
+    var saveFamily: SaveFamily? {
+        switch label {
+        case "Default": return .crossover
+        case "Hadron (managed)": return .hadron
+        case "Bridgeplay (managed)": return .bridgeplay
+        default: return nil
+        }
+    }
     var isBridgeplayArchive: Bool { label == "Archived Bridgeplay" }
 
     static func libraries(in steam: URL) -> [URL] {

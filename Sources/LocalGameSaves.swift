@@ -91,8 +91,35 @@ struct LocalGameSaves {
 
     func patterns(_ r: Record) throws -> [String] { try SaveLocations.patterns(game.id, support: support) + r.folders }
     private func contents(_ family: SaveFamily, _ rules: [String]) throws -> Contents {
-        try SaveLocations.scan(SaveLocations.profile(family, game: game), patterns: rules)
+        let found = try SaveLocations.scan(SaveLocations.profile(family, game: game), patterns: rules)
+        guard game.id == HoloCureSaves.appID else { return found }
+        var normalized = Contents()
+        for (key, file) in found {
+            let old = "AppData/LocalLow/HoloCure/"
+            let logical = key.lowercased().hasPrefix(old.lowercased()) ? "AppData/Local/HoloCure/" + String(key.dropFirst(old.count)) : key
+            guard normalized[logical] == nil else { throw ManagerError("Two HoloCure folders contain the same save. Both were kept.") }
+            normalized[logical] = file
+        }
+        return normalized
     }
+    private func hasProgress(_ data: Contents) -> Bool {
+        if game.id != HoloCureSaves.appID { return !data.isEmpty }
+        return data.values.contains { file in
+            file.url.lastPathComponent.caseInsensitiveCompare("save_n.dat") == .orderedSame &&
+                ((try? files.attributesOfItem(atPath: file.url.path)[.size] as? NSNumber)?.intValue ?? 0) > 0
+        }
+    }
+
+    private func physicalKey(_ key: String, profile: URL) throws -> String {
+        let local = "AppData/Local/HoloCure"
+        if game.id == HoloCureSaves.appID, key.lowercased().hasPrefix(local.lowercased() + "/"),
+           try DefaultState.type(SaveLocations.destination(local, in: profile, createParents: false)) == nil,
+           try DefaultState.type(SaveLocations.destination("AppData/LocalLow/HoloCure", in: profile, createParents: false)) == .typeDirectory {
+            return "AppData/LocalLow/HoloCure" + key.dropFirst(local.count)
+        }
+        return key
+    }
+
     private func snapshot(_ contents: Contents) -> Snapshot { contents.mapValues(\.hash) }
     private func copy(_ source: URL, to dest: URL, expected: String) throws {
         try files.copyItem(at: source, to: dest)
@@ -138,14 +165,15 @@ struct LocalGameSaves {
         guard let profile = try SaveLocations.profile(p.family, game: game) else { throw ManagerError("The destination Windows profile is missing.") }
         for key in Set(p.before.keys).union(p.wanted.keys).sorted() {
             let wanted = p.wanted[key]
-            let dest = try SaveLocations.destination(key, in: profile, createParents: wanted != nil)
+            let dest = try SaveLocations.destination(physicalKey(key, profile: profile), in: profile, createParents: wanted != nil)
             let type = try DefaultState.type(dest)
             guard type == nil || type == .typeRegular else { throw ManagerError("The local save \(key) points elsewhere.") }
             let actual = try type == nil ? nil : Release.digest(dest)
             if actual == wanted { continue }
             guard actual == p.before[key] else { throw ManagerError("A save changed during handover. The current files and checkpoint were preserved.") }
             let tmp = dest.deletingLastPathComponent().appendingPathComponent(".smm-save-" + UUID().uuidString)
-            defer { try? files.removeItem(at: tmp) }
+            var discardTemporary = true
+            defer { if discardTemporary { try? files.removeItem(at: tmp) } }
             if let wanted {
                 try copy(object(wanted), to: tmp, expected: wanted)
                 if actual == nil { try DefaultState.move(tmp, to: dest) }
@@ -153,7 +181,9 @@ struct LocalGameSaves {
                     guard renamex_np(tmp.path, dest.path, UInt32(RENAME_SWAP)) == 0 else { throw ManagerError("Could not exchange the saved game file.") }
                     if try Release.digest(tmp) != actual {
                         guard renamex_np(tmp.path, dest.path, UInt32(RENAME_SWAP)) == 0 else {
-                            throw ManagerError("The save changed during replacement.")
+                            discardTemporary = false
+                            throw ManagerError("The save changed during replacement. Both versions were kept at " + tmp.path + " and " + dest.path)
+
                         }
                         throw ManagerError("The game or Steam changed the destination while sharing.")
                     }
@@ -161,6 +191,7 @@ struct LocalGameSaves {
             } else {
                 try DefaultState.move(dest, to: tmp)
                 if try Release.digest(tmp) != actual {
+                    discardTemporary = false
                     try DefaultState.move(tmp, to: dest)
                     throw ManagerError("The game or Steam changed the destination while sharing.")
                 }
@@ -171,12 +202,21 @@ struct LocalGameSaves {
         try save(r)
     }
 
-    private func apply(_ wanted: Snapshot, to family: SaveFamily, rules: [String], record r: inout Record) throws {
-        let local = try contents(family, rules), before = snapshot(local)
+    private func apply(_ wanted: Snapshot, to family: SaveFamily, rules: [String], record r: inout Record, explicit: Bool = false) throws {
+        let local = try contents(family, rules)
+        var wantedSpelling = [String: String]()
+        for key in wanted.keys {
+            guard wantedSpelling.updateValue(key, forKey: key.lowercased()) == nil else { throw ManagerError("Ambiguous save names in the shared checkpoint.") }
+        }
+        var before = Snapshot()
+        for (key, file) in local {
+            let name = wantedSpelling[key.lowercased()] ?? key
+            guard before.updateValue(file.hash, forKey: name) == nil else { throw ManagerError("Ambiguous local save names.") }
+        }
         if before == wanted { r.seen[family.rawValue] = wanted; return }
         // A prior copy from SMM can be replaced. A distinct independent checkpoint gets
         // a readable backup before the first write, including when the player picks a source.
-        if before != r.seen[family.rawValue] { try preserve(local, family: family) }
+        if explicit || before != r.seen[family.rawValue] { try preserve(local, family: family) }
         r.pending = Pending(family: family, before: before, wanted: wanted)
         try save(r)
         try replay(&r)
@@ -191,17 +231,17 @@ struct LocalGameSaves {
     private func seed(_ selected: SaveFamily, rules: [String], record r: inout Record) throws {
         guard r.current == nil else { return }
         let selectedData = try contents(selected, rules)
-        if !selectedData.isEmpty { r.current = try capture(selectedData); return }
+        if hasProgress(selectedData) { r.current = try capture(selectedData); return }
         var candidate: Contents?
         for family in SaveFamily.allCases where family != selected {
             let other = try contents(family, rules)
-            if other.isEmpty { continue }
+            if !hasProgress(other) { continue }
             if let candidate, snapshot(candidate) != snapshot(other) {
                 throw ManagerError("Two existing tools have different saves. In Prefixes choose Share From This Tool on the checkpoint you want.")
             }
             candidate = other
         }
-        r.current = try capture(candidate ?? [:])
+        r.current = try capture(candidate ?? selectedData)
     }
 
     // A terminated game or an offline/manual update can leave newer data in the last
@@ -224,16 +264,19 @@ struct LocalGameSaves {
         }
     }
 
-    private func distribute(_ r: inout Record, rules: [String]) throws {
+    private func distribute(_ r: inout Record, rules: [String], explicit: Bool = false) throws {
         guard let wanted = r.current else { return }
         for family in SaveFamily.allCases where try SaveLocations.profile(family, game: game) != nil {
-            try apply(wanted, to: family, rules: rules, record: &r)
+            try apply(wanted, to: family, rules: rules, record: &r, explicit: explicit)
         }
         try save(r)
     }
 
     func setSharing(from family: SaveFamily, enabled: Bool) throws {
         try locked {
+            for tool in SaveFamily.allCases where try SaveLocations.profile(tool, game: game) != nil {
+                try DefaultState.requireIdleWine(tool.prefix(game.root))
+            }
             try migrateLegacy()
             var r = try read()
             let rules = try patterns(r)
@@ -241,14 +284,18 @@ struct LocalGameSaves {
             try replay(&r)
             if enabled {
                 let source = try contents(family, rules)
-                guard !source.isEmpty else { throw ManagerError("This tool has no save files in the selected locations yet.") }
+                guard hasProgress(source) else { throw ManagerError("This tool has no checkpoint in the selected locations yet.") }
                 // The user has explicitly chosen this tool's copy.
+                if let previous = r.current, previous != snapshot(source), !previous.isEmpty {
+                    let snapshotFiles = previous.mapValues { SaveLocations.File(url: object($0), hash: $0) }
+                    try preserve(snapshotFiles, family: r.last ?? family)
+                }
                 r.current = try capture(source); r.last = family; r.mode = .on
                 r.seen[family.rawValue] = r.current
             } else {
                 try refreshLast(&r, rules: rules)
             }
-            try distribute(&r, rules: rules)
+            try distribute(&r, rules: rules, explicit: enabled)
             if !enabled { r.mode = .off; r.last = nil; r.current = nil; r.seen = [:] }
             try save(r)
             try collect(r)

@@ -50,7 +50,7 @@ jobs:
           sh scripts/build-fex-runner.sh .build/fex-runner native
           xcrun clang -Wall -Wextra -Werror -O2 Helpers/HadronEntry.c Helpers/ManagedChild.c -o .build/hadron-entry
           /usr/bin/codesign --force --sign - .build/hadron-entry
-          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,NotProtonComponents,BridgeplayBuild,Prefixes,DefaultState,HoloCureSaves,SaveLocations,LocalGameSaves,FEXCheck,FEXRegistry,FEXTool,SteamProvider,PrivateCrossOver,SteamMigration,SteamChoices,SteamChoiceRegistration,HadronDiskImage,HadronVersions}.swift tests/{ProviderFixture,LegacyFixture,CoreChecks,NotProtonUpdateChecks,DefaultStateChecks,HoloCureSaveChecks,HadronVersionChecks,SteamChoiceChecks}.swift -o .build/core-checks
+          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,NotProtonComponents,BridgeplayBuild,Prefixes,DefaultState,HoloCureSaves,SaveLocations,LocalGameSaves,FEXCheck,FEXRegistry,FEXTool,SteamProvider,PrivateCrossOver,SteamMigration,SteamChoices,SteamChoiceRegistration,HadronDiskImage,HadronVersions}.swift tests/{ProviderFixture,LegacyFixture,CoreChecks,NotProtonUpdateChecks,DefaultStateChecks,HoloCureSaveChecks,LocalSaveChecks,HadronVersionChecks,SteamChoiceChecks}.swift -o .build/core-checks
           .build/core-checks
       - name: Build and verify the Apple Silicon app
         run: SMM_PROVIDER_BUILT=1 sh scripts/package.sh

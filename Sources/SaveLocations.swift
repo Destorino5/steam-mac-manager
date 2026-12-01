@@ -152,13 +152,21 @@ enum SaveLocations {
         guard valid(key) else { throw ManagerError("Invalid local save path.") }
         var dir = profile
         let parts = key.components(separatedBy: "/")
-        for component in parts.dropLast() {
-            let next = dir.appendingPathComponent(component)
+        for (index, component) in parts.enumerated() {
+            var next = dir.appendingPathComponent(component)
+            if try DefaultState.type(next) == nil, try DefaultState.type(dir) == .typeDirectory {
+                let equivalents = try files.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).filter {
+                    $0.lastPathComponent.caseInsensitiveCompare(component) == .orderedSame
+                }
+                guard equivalents.count <= 1 else { throw ManagerError("Ambiguous spelling of \(component) in the save folder.") }
+                if let existing = equivalents.first { next = existing }
+            }
+            if index == parts.count - 1 { return next }
             if let type = try DefaultState.type(next) {
                 guard type == .typeDirectory else { throw ManagerError("The save parent \(component) points elsewhere.") }
             } else if createParents { try files.createDirectory(at: next, withIntermediateDirectories: false) }
             dir = next
         }
-        return dir.appendingPathComponent(parts.last!)
+        throw ManagerError("Empty save path.")
     }
 }

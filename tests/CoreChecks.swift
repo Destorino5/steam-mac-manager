@@ -110,6 +110,7 @@ func image(_ fill: UInt8) -> Data {
 
         try checkDefaultRecovery(in: root)
         try checkHoloCureSaves(in: root)
+        try checkLocalSaveSharing(in: root)
         try checkHadronVersions(in: root)
         try testValveLauncher(root.appendingPathComponent("valve-launcher"))
 
