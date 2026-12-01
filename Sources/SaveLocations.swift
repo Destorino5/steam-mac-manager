@@ -26,6 +26,12 @@ enum SaveFamily: String, Codable, CaseIterable {
 }
 
 enum SaveLocations {
+    struct UnsupportedProfile: LocalizedError {
+        let message: String
+        init(_ message: String) { self.message = message }
+        var errorDescription: String? { message }
+    }
+
     static let revision = "d175aa02c064ec43f444bed427cc83c1e39e481f"
     static func registrationMarker(_ support: URL) -> URL {
         support.appendingPathComponent("Steam Mac Manager/local-save-runner-v1.ready")
@@ -93,7 +99,7 @@ enum SaveLocations {
         for part in (family == .crossover ? ["pfx"] : [pfx.deletingLastPathComponent().lastPathComponent,"pfx"]) + ["drive_c","users"] {
             folder.appendPathComponent(part)
             guard let type = try DefaultState.type(folder) else { return nil }
-            guard type == .typeDirectory else { throw ManagerError("The \(family.title) profile path points outside its prefix.") }
+            guard type == .typeDirectory else { throw UnsupportedProfile("The \(family.title) profile path points outside its prefix.") }
         }
         let directories = try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter {
             if ["public","default","default user","all users"].contains($0.lastPathComponent.lowercased()) { return false }
@@ -104,13 +110,13 @@ enum SaveLocations {
         if try DefaultState.type(steam) == .typeSymbolicLink {
             let real = steam.resolvingSymlinksInPath().standardizedFileURL.path
             guard let local = directories.first(where: { $0.resolvingSymlinksInPath().standardizedFileURL.path == real }) else {
-                throw ManagerError("The steamuser profile is outside this prefix.")
+                throw UnsupportedProfile("The steamuser profile is outside this prefix.")
             }
             return local
         }
         if let preferred = directories.first(where: { $0.lastPathComponent == "steamuser" }) { return preferred }
         if let crossover = directories.first(where: { $0.lastPathComponent == "crossover" }) { return crossover }
-        guard directories.count <= 1 else { throw ManagerError("This prefix has several Windows profiles. Select the profile used by the game before sharing.") }
+        guard directories.count <= 1 else { throw UnsupportedProfile("This prefix has several Windows profiles. Select the profile used by the game before sharing.") }
         return directories.first
     }
 
@@ -125,7 +131,7 @@ enum SaveLocations {
         func visit(_ item: URL, _ parts: ArraySlice<Substring>, _ relative: String) throws {
             guard let type = try DefaultState.type(item) else { return }
             if type == .typeSymbolicLink {
-                throw ManagerError("The save path \(relative) points elsewhere. Choose a physical save folder or stop sharing this game.")
+                throw UnsupportedProfile("The save path \(relative) points elsewhere. Choose a physical save folder or stop sharing this game.")
             }
             if parts.isEmpty, type == .typeRegular {
                 guard result[relative] == nil, valid(relative) else { return }

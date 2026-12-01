@@ -55,12 +55,17 @@ source = base / "smm-hadron/pfx/drive_c/users/steamuser/AppData/Local/HoloCure/s
 source.parent.mkdir(parents=True)
 source.write_text("Hadron checkpoint")
 try:
-    subprocess.run([entry, "runinprefix", "cmd.exe", "/d", "/c", r'type "%LOCALAPPDATA%\HoloCure\save_n.dat" > C:\smm-launch-check.txt'],
+    subprocess.run([entry, "runinprefix", "cmd.exe", "/d", "/c", r"type %LOCALAPPDATA%\HoloCure\save_n.dat>C:\smm-launch-check.txt"],
                    env=env, cwd=install, timeout=240, check=True)
     assert (managed / "pfx/drive_c/smm-launch-check.txt").read_text().strip() == "Hadron checkpoint"
     assert not (base / "pfx").exists()
     assert (base / "smm-local-saves/state.json").is_file()
 except Exception:
+    users = managed / "pfx/drive_c/users"
+    if users.is_dir():
+        for user in users.iterdir():
+            checkpoint = user / "AppData/Local/HoloCure/save_n.dat"
+            print(f"Fixture profile {user.name}: checkpoint={checkpoint.is_file()}", flush=True)
     log = managed / "bridgeplay-run.log"
     if log.is_file():
         print("\n".join(log.read_text(errors="replace").splitlines()[-60:]), flush=True)

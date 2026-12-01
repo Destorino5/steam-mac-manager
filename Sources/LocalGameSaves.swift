@@ -382,7 +382,13 @@ struct LocalGameSaves {
             }
             try replay(&r)
             try refreshLast(&r, rules: rules)
-            try seed(family, rules: rules, record: &r)
+            do { try seed(family, rules: rules, record: &r) }
+            catch let reason as SaveLocations.UnsupportedProfile {
+                // On first use there is no agreed checkpoint to deliver. A legacy host
+                // Documents link can keep working locally while the player chooses a folder.
+                recordError("This game is using its existing local save. " + reason.localizedDescription)
+                return try play()
+            }
             let wanted = r.current ?? [:]
             let profile = try SaveLocations.profile(family, game: game)
             let readyFile = family == .hadron ? ".hadron-prefix-ready" : "system.reg"
