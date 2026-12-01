@@ -1,10 +1,10 @@
 name: Build and test Mac manager
 on:
   push:
-    branches: [main, feature/notproton-hadron, feature/runtime-updates, feature/per-game-compatibility, feature/standalone-steam-tools, feature/crossover-runner-import, feature/notproton-component-updates, 'release/**']
+    branches: [main, feature/notproton-hadron, feature/runtime-updates, feature/per-game-compatibility, feature/standalone-steam-tools, feature/crossover-runner-import, feature/notproton-component-updates, feature/bridgeplay-runtime, 'release/**']
     tags: ['v*']
   pull_request:
-    branches: [main, feature/notproton-hadron, feature/runtime-updates, feature/per-game-compatibility, feature/standalone-steam-tools, feature/crossover-runner-import]
+    branches: [main, feature/notproton-hadron, feature/runtime-updates, feature/per-game-compatibility, feature/standalone-steam-tools, feature/crossover-runner-import, feature/notproton-component-updates]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -94,9 +94,19 @@ jobs:
           /usr/bin/codesign --force --sign - .build/hadron-entry
           xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,NotProtonComponents,Prefixes,DefaultState,HoloCureSaves,FEXCheck,FEXRegistry,FEXTool,SteamProvider,PrivateCrossOver,SteamMigration,SteamChoices,SteamChoiceRegistration,HadronDiskImage,HadronVersions}.swift tests/{ProviderFixture,RealHadronImages,HadronInterruptedStage}.swift -o .build/official-images
           .build/official-images
+  bridgeplay-runtime:
+    if: github.event_name != 'pull_request'
+    runs-on: xcode-27
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Stage both official Bridgeplay WineCX engines and restore offline
+        run: sh tests/test-bridgeplay-runtime.sh
   prerelease:
     if: startsWith(github.ref, 'refs/tags/v') || (startsWith(github.ref, 'refs/heads/release/v') && github.event.created)
-    needs: [mac, official-images]
+    needs: [mac, official-images, bridgeplay-runtime]
     runs-on: ubuntu-latest
     permissions:
       contents: write

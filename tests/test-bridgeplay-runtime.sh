@@ -1,0 +1,32 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+store="$tmp/Library/Application Support/Steam Mac Manager/Bridgeplay"
+helper=.build/bridgeplay-setup
+sh scripts/build-bridgeplay-helper.sh "$helper"
+mkdir -p "$tmp/Library/Application Support/notproton" "$tmp/Library/Application Support/Steam/config"
+echo existing-stock > "$tmp/Library/Application Support/notproton/tools"
+echo original > "$tmp/Library/Application Support/Steam/config/config.vdf"
+curl -fsSL --retry 2 -o "$tmp/Bridgeplay.zip" https://github.com/raymondchins/Bridgeplay/releases/download/v0.7.73/Bridgeplay.zip
+echo 'a2265c22a1421e413d8d224e593964f0626ee376379b2d86529e9ff2511df1db  Bridgeplay.zip' > "$tmp/checksum"
+(cd "$tmp" && shasum -a 256 -c checksum)
+for version in 11.17 11.15; do
+    "$helper" stage "$store" "$version" "$tmp/Bridgeplay.zip"
+    "$helper" verify "$store" "$version"
+    build="$store/Builds/winecx-$version"
+    data="$tmp/SteamLibrary/steamapps/compatdata/2420510/smm-bridgeplay"
+    result=$(STEAM_COMPAT_DATA_PATH="$data" SMM_BRIDGEPLAY_SUPPORT="$build" "$build/tool/run" getcompatpath)
+    test "$result" = "$data"
+    test ! -e "$build/notproton.dylib"
+    test -x "$build/appinfo"
+done
+"$helper" disable "$store" 11.17
+test ! -e "$store/Builds/winecx-11.17"
+"$helper" verify "$store" 11.15
+"$helper" enable "$store" 11.17
+"$helper" stage "$store" 11.17 "$tmp/no-such-archive"
+test "$(cat "$tmp/Library/Application Support/notproton/tools")" = existing-stock
+test "$(cat "$tmp/Library/Application Support/Steam/config/config.vdf")" = original
+printf '%s\n' 'PASS both official WineCX runtimes, released launcher, checksums, preserved stock files and offline reactivation'
