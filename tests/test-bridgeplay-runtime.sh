@@ -35,6 +35,34 @@ JSON
 base="$tmp/Game Library/steamapps/compatdata/3590560"
 test "$(STEAM_COMPAT_DATA_PATH="$base" STEAM_COMPAT_APP_ID=3590560 "$entry/run" getcompatpath)" = "$base/smm-bridgeplay"
 test ! -e "$base/pfx"
+# Start a Windows program through the registered entry without requiring a Steam account.
+python3 - "$entry/run" "$base" "$tmp" <<'PYWINE'
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+entry, base, tmp = map(Path, sys.argv[1:])
+install = tmp / "Game Library/steamapps/common/SMM test"
+client = tmp / "Library/Application Support/Steam"
+install.mkdir(parents=True)
+(client / "appcache").mkdir()
+env = dict(os.environ, STEAM_COMPAT_DATA_PATH=str(base), STEAM_COMPAT_APP_ID=base.name,
+           STEAM_COMPAT_INSTALL_PATH=str(install), STEAM_COMPAT_CLIENT_INSTALL_PATH=str(client))
+env["SteamAppId"] = base.name
+managed = base / "smm-bridgeplay"
+try:
+    subprocess.run([entry, "runinprefix", "cmd.exe", "/d", "/c", r"echo SMM-WineCX>C:\smm-launch-check.txt"],
+                   env=env, cwd=install, timeout=240, check=True)
+    assert (managed / "pfx/drive_c/smm-launch-check.txt").read_text().strip() == "SMM-WineCX"
+    assert not (base / "pfx").exists()
+except Exception:
+    log = managed / "bridgeplay-run.log"
+    if log.is_file():
+        print("\n".join(log.read_text(errors="replace").splitlines()[-60:]), flush=True)
+    raise
+print("PASS WineCX ran Windows cmd.exe inside SMM's isolated prefix through the Steam entry")
+PYWINE
 python3 - "$helper" "$store" <<'PYTEST'
 import fcntl, pathlib, subprocess, sys
 store = pathlib.Path(sys.argv[2])

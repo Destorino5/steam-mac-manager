@@ -6,7 +6,10 @@ static void remove_unlisted_tools(const char *unused) { (void)unused; }
 #undef main
 
 int main(int argc, char **argv) {
-    if (argc < 7 || (argc - 3) % 4 != 0) return 2;
+    if (argc < 8) return 2;
+    int bridgeplay_count = atoi(argv[3]);
+    int first_cross = 4 + bridgeplay_count;
+    if (bridgeplay_count < 0 || first_cross > argc || (argc - first_cross) % 4 != 0) return 2;
     const char *names[32], *builds[32], *archs[32], *fex[16];
     // Initialise the fixture's empty default profile before loading our own.
     np_compat_tool_builds(names, builds, archs, 32);
@@ -17,7 +20,14 @@ int main(int argc, char **argv) {
     if (np_compat_ensure_tool_manifest() != 0) return 5;
     size_t count = np_compat_tool_builds(names, builds, archs, 32);
     size_t fex_count = np_compat_fex_tools(fex, 16);
-    for (int i = 3; i < argc; i += 4) {
+    int found = 0;
+    const char *prefix = "smm-proton-bridgeplay-";
+    for (int i = 0; i < g_tool_count; i++)
+        if (!strncmp(g_tools[i].name, prefix, strlen(prefix))) found++;
+    if (found != bridgeplay_count) return 6;
+    for (int i = 4; i < first_cross; i++)
+        if (!listed_tool(argv[i])) return 7;
+    for (int i = first_cross; i < argc; i += 4) {
         const char *alias = argv[i], *build = argv[i+1], *arch = argv[i+2];
         int match = 0, arm = 0;
         for (size_t j = 0; j < count; j++)
@@ -29,6 +39,6 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
-    puts("PASS SMM provider only registered its inventory, selected Hadron Latest and distinguished each CrossOver translator");
+    puts("PASS SMM provider only registered its inventory, selected Hadron Latest and loaded the expected Bridgeplay and CrossOver entries");
     return 0;
 }

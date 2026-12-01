@@ -5,7 +5,7 @@ Play Windows Steam games on an Apple Silicon Mac and choose a runtime in each ga
 ## Set up Steam
 
 1. Download the Apple Silicon ZIP from [testing releases](https://github.com/Destorino5/steam-mac-manager/releases), extract **Steam Mac Manager.app** and open it. Hadron 0.4.x requires macOS 27. Testing builds are ad-hoc signed. You can also build locally with Apple’s command-line tools, Git, CMake and `sh scripts/package.sh`.
-2. In **Runtimes**, stage an official Hadron release. SMM verifies the upstream disk image, stages the signed app and fetches the matching Steam files from Valve. If you quit during a mount, choose the same release again. For CrossOver, choose **Runtimes → CrossOver via NotProton → Add CrossOver App…** and select the activated app. If NotProton already prepared the build, choose **Import Existing Builds**. SMM verifies the build and fetches its runner components directly.
+2. In **Runtimes**, choose **Bridgeplay → Manage WineCX…** for WineCX, or stage an official Hadron release. SMM verifies the upstream disk image, stages the signed app and fetches the matching Steam files from Valve. If you quit during a mount, choose the same release again. For CrossOver, choose **Runtimes → CrossOver via NotProton → Add CrossOver App…** and select the activated app. If NotProton already prepared the build, choose **Import Existing Builds**. SMM verifies the build and fetches its runner components directly.
 3. Quit Steam with **⌘Q**. Choose **Status → Set Up Steam…**. SMM backs up your Steam launcher and installs its compatibility component. macOS may request App Management access. Open Steam normally, then choose a tool under the game’s **Properties → Compatibility**. Enable the per-game override if prompted.
 
 ## Runtimes and settings
@@ -28,7 +28,7 @@ If an upstream release changes the required native bridge, supported Wine patche
 
 ## Prefix management and recovery
 
-**Prefixes → Game State → Copy Switch Report** shows which build last ran for a game. Managed Hadron uses `steamapps/compatdata/<appID>/smm-hadron/pfx` in the game’s Steam library. Bridgeplay uses `smm-bridgeplay/pfx` in the same game directory. CrossOver uses Default. Use **Prefixes** to reveal these locations or back it up with the game and Steam closed.
+**Prefixes → Game State → Copy Switch Report** shows which build last ran for a game. Managed Hadron uses `steamapps/compatdata/<appID>/smm-hadron/pfx` in the game’s Steam library. Bridgeplay uses `smm-bridgeplay/pfx` in the same game directory. CrossOver uses Default. Use **Prefixes** to reveal or back up a prefix with the game and Steam closed.
 
 For HoloCure (2420510), **Share HoloCure Save with Hadron…** backs up the current folders and lets both tools use the Default save. **Stop Sharing HoloCure Save…** leaves independent copies of the latest progress. For a CrossOver FEX translator failure, **Repair CrossOver FEX…** can restore matching registry settings from the local template. **Archive Default & Start Fresh** retains the old prefix and its local saves. The managed FEX runner checks the known affected selectors before launch.
 

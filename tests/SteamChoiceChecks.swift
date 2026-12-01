@@ -90,6 +90,8 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     }
     func checkPanelInventory(_ entries: [SteamChoice]) throws {
         var args = [tools.deletingLastPathComponent().appendingPathComponent("steam-tools.tsv").path, tools.path]
+        let bridgeplay = entries.filter { $0.engine == .bridgeplay }
+        args += [String(bridgeplay.count)] + bridgeplay.map(\.id)
         for entry in entries where entry.engine.isCrossOver {
             guard let build = entry.panelBuild else { throw ManagerError("Missing panel metadata") }
             args += [entry.id, build, entry.engine == .fex ? "aarch64" : "x86_64", try entry.crossOverTarget(in: support).source]
@@ -135,6 +137,7 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     _ = try registration.sync {}
     let bp = "smm-proton-bridgeplay-", managed = gameB.appendingPathComponent("smm-bridgeplay")
     try check(try registration.desired().filter { $0.engine == .bridgeplay }.count == 3, "two WineCX pins and Latest")
+    try checkPanelInventory(registration.desired())
     let options = ["waitforexitandrun", "game with spaces.exe", "SMM_BRIDGEPLAY_BACKEND=dxvk", "two words", "SMM_BRIDGEPLAY_RETINA=1", "SMM_BRIDGEPLAY_HUD=1", "SMM_HADRON_HUD=1"]
     for (id, version) in [("11.15", "11.15"), ("11.17", "11.17"), ("latest", "11.17")] {
         try check(try launch(bp + id, gameB, ["getcompatpath"]).1 == managed.path + "\n", "Steam queries the Bridgeplay save location")
