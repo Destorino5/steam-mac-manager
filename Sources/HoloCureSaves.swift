@@ -194,6 +194,8 @@ struct HoloCureSaves {
         return true
     }
 
+    func isShared() throws -> Bool { try shared() != nil }
+
     func disable() throws -> Bool {
         try requireGame()
         return try game.offline(includeHadron: true) { try detachIfShared() }

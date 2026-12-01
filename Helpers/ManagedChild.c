@@ -20,7 +20,7 @@ pid_t smm_start_child(const char *executable, char *const argv[], int lock_fd) {
 
     pid_t pid = fork();
     if (pid == 0) {
-        close(lock_fd);
+        if (lock_fd >= 0) close(lock_fd);
         sigprocmask(SIG_SETMASK, &original, NULL);
         execv(executable, argv);
         static const char error[] = "Steam Mac Manager: could not start the selected runtime.\n";

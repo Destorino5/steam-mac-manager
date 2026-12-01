@@ -1,10 +1,10 @@
 name: Build and test Mac manager
 on:
   push:
-    branches: [main, feature/notproton-hadron, feature/runtime-updates, feature/per-game-compatibility, feature/standalone-steam-tools, feature/crossover-runner-import, feature/notproton-component-updates, feature/bridgeplay-runtime, 'release/**']
+    branches: [main, feature/notproton-hadron, feature/runtime-updates, feature/per-game-compatibility, feature/standalone-steam-tools, feature/crossover-runner-import, feature/notproton-component-updates, feature/bridgeplay-runtime, feature/local-save-sharing, 'release/**']
     tags: ['v*']
   pull_request:
-    branches: [main, feature/notproton-hadron, feature/runtime-updates, feature/per-game-compatibility, feature/standalone-steam-tools, feature/crossover-runner-import, feature/notproton-component-updates]
+    branches: [main, feature/notproton-hadron, feature/runtime-updates, feature/per-game-compatibility, feature/standalone-steam-tools, feature/crossover-runner-import, feature/notproton-component-updates, feature/bridgeplay-runtime]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -50,7 +50,7 @@ jobs:
           sh scripts/build-fex-runner.sh .build/fex-runner native
           xcrun clang -Wall -Wextra -Werror -O2 Helpers/HadronEntry.c Helpers/ManagedChild.c -o .build/hadron-entry
           /usr/bin/codesign --force --sign - .build/hadron-entry
-          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,NotProtonComponents,BridgeplayBuild,Prefixes,DefaultState,HoloCureSaves,FEXCheck,FEXRegistry,FEXTool,SteamProvider,PrivateCrossOver,SteamMigration,SteamChoices,SteamChoiceRegistration,HadronDiskImage,HadronVersions}.swift tests/{ProviderFixture,LegacyFixture,CoreChecks,NotProtonUpdateChecks,DefaultStateChecks,HoloCureSaveChecks,HadronVersionChecks,SteamChoiceChecks}.swift -o .build/core-checks
+          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,NotProtonComponents,BridgeplayBuild,Prefixes,DefaultState,HoloCureSaves,SaveLocations,LocalGameSaves,FEXCheck,FEXRegistry,FEXTool,SteamProvider,PrivateCrossOver,SteamMigration,SteamChoices,SteamChoiceRegistration,HadronDiskImage,HadronVersions}.swift tests/{ProviderFixture,LegacyFixture,CoreChecks,NotProtonUpdateChecks,DefaultStateChecks,HoloCureSaveChecks,HadronVersionChecks,SteamChoiceChecks}.swift -o .build/core-checks
           .build/core-checks
       - name: Build and verify the Apple Silicon app
         run: SMM_PROVIDER_BUILT=1 sh scripts/package.sh
@@ -100,7 +100,7 @@ jobs:
           sh scripts/build-fex-runner.sh .build/fex-runner native
           xcrun clang -Wall -Wextra -Werror -O2 Helpers/HadronEntry.c Helpers/ManagedChild.c -o .build/hadron-entry
           /usr/bin/codesign --force --sign - .build/hadron-entry
-          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,NotProtonComponents,BridgeplayBuild,Prefixes,DefaultState,HoloCureSaves,FEXCheck,FEXRegistry,FEXTool,SteamProvider,PrivateCrossOver,SteamMigration,SteamChoices,SteamChoiceRegistration,HadronDiskImage,HadronVersions}.swift tests/{ProviderFixture,RealHadronImages,HadronInterruptedStage}.swift -o .build/official-images
+          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,NotProtonComponents,BridgeplayBuild,Prefixes,DefaultState,HoloCureSaves,SaveLocations,LocalGameSaves,FEXCheck,FEXRegistry,FEXTool,SteamProvider,PrivateCrossOver,SteamMigration,SteamChoices,SteamChoiceRegistration,HadronDiskImage,HadronVersions}.swift tests/{ProviderFixture,RealHadronImages,HadronInterruptedStage}.swift -o .build/official-images
           .build/official-images
   bridgeplay-runtime:
     if: github.event_name != 'pull_request'

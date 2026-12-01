@@ -15,19 +15,32 @@ import Foundation
             let raw = Array(CommandLine.arguments.dropFirst())
             let verb = raw.first ?? ""
             let choice = try SteamChoiceRegistration.Receipt.read(folder, verify: false).choice
-            if choice.engine == .bridgeplay { try launchBridgeplay(choice, in: support, arguments: raw) }
+            let env = ProcessInfo.processInfo.environment
+            var sharing: LocalGameSaves?
+            if verb == "waitforexitandrun", let path = env["STEAM_COMPAT_DATA_PATH"], path.hasPrefix("/"),
+               !path.split(separator: "/").contains("..") {
+                let base = URL(fileURLWithPath: path).standardizedFileURL
+                let id = base.lastPathComponent, expected = env["STEAM_COMPAT_APP_ID"] ?? ""
+                if !id.isEmpty, id.utf8.allSatisfy({ (48...57).contains($0) }),
+                   expected.isEmpty || expected == "0" || expected == id,
+                   base.deletingLastPathComponent().lastPathComponent == "compatdata",
+                   base.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent == "steamapps" {
+                    sharing = LocalGameSaves(game: DefaultState(root: base), support: support)
+                }
+            }
+            if choice.engine == .bridgeplay { try launchBridgeplay(choice, in: support, arguments: raw, sharing: sharing) }
             let args = Array(raw.prefix(2)) + raw.dropFirst(2).filter { bridgeplayOptions[$0] == nil }
             if choice.engine == .hadron {
                 if verb != "getcompatpath" {
                     let selected = try HadronVersions.launchDirectory(in: support, pin: choice.pin)
                     guard setenv("SMM_SELECTED_HADRON", selected.path, 1) == 0 else { throw POSIXError(.ENOMEM) }
                 }
-                try execute(folder.appendingPathComponent("hadron-adapter"), args)
+                try execute(folder.appendingPathComponent("hadron-adapter"), args, family: .hadron, sharing: sharing)
             }
             let selected = try choice.crossOverTarget(in: support)
             let run = try selected.privateRunner(in: support)
             if selected.engine == .fex { try checkFEX(support: support, build: selected.build, verb: verb) }
-            try execute(run, Array(args.prefix(2)) + args.dropFirst(2).filter { !hadronSettings.contains($0) })
+            try execute(run, Array(args.prefix(2)) + args.dropFirst(2).filter { !hadronSettings.contains($0) }, family: .crossover, sharing: sharing)
         } catch {
             FileHandle.standardError.write(Data(("Steam Mac Manager: " + error.localizedDescription + "\n").utf8))
             exit(1)
@@ -46,7 +59,7 @@ import Foundation
         "SMM_BRIDGEPLAY_BACKEND=auto": ("NOTPROTON_BACKEND", "")
     ]
 
-    private static func launchBridgeplay(_ choice: SteamChoice, in support: URL, arguments: [String]) throws -> Never {
+    private static func launchBridgeplay(_ choice: SteamChoice, in support: URL, arguments: [String], sharing: LocalGameSaves?) throws -> Never {
         guard let build = BridgeplayBuild.staged(in: support).first(where: { choice.pin == nil || $0.rawValue == choice.pin }) else {
             throw ManagerError("Enable the selected WineCX build in SMM Runtimes.")
         }
@@ -83,7 +96,7 @@ import Foundation
         for (key, value) in variables {
             guard setenv(key, value, 1) == 0 else { throw POSIXError(.ENOMEM) }
         }
-        try execute(folder.appendingPathComponent("tool/run"), actual, holding: use)
+        try execute(folder.appendingPathComponent("tool/run"), actual, family: .bridgeplay, sharing: sharing, holding: use)
     }
 
     private static func checkFEX(support: URL, build: String, verb: String) throws {
@@ -101,17 +114,33 @@ import Foundation
         }
     }
 
-    private static func execute(_ file: URL, _ args: [String], holding lock: Int32? = nil) throws -> Never {
+    private static func supervised(_ file: URL, _ args: [String], lock: Int32?) throws -> Int32 {
         let argv = ([file.path] + args).map { strdup($0) } + [nil]
         defer { for word in argv { free(word) } }
         guard argv.dropLast().allSatisfy({ $0 != nil }) else { throw POSIXError(.ENOMEM) }
-        if let lock {
-            let child = argv.withUnsafeBufferPointer { smm_start_child(file.path, $0.baseAddress!, lock) }
-            guard child >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-            let status = smm_wait_for_child(child)
-            guard status >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-            exit(status)
+        let child = argv.withUnsafeBufferPointer { smm_start_child(file.path, $0.baseAddress!, lock ?? -1) }
+        guard child >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let status = smm_wait_for_child(child)
+        guard status >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        return status
+    }
+
+    private static func execute(_ file: URL, _ args: [String], family: SaveFamily, sharing: LocalGameSaves?, holding lock: Int32? = nil) throws -> Never {
+        if let sharing {
+            do {
+                let status = try sharing.launch(family, bootstrap: {
+                    try supervised(file, [family == .hadron ? "run" : "runinprefix", "cmd.exe", "/d", "/c", "exit 0"], lock: lock)
+                }, play: { try supervised(file, args, lock: lock) })
+                exit(status)
+            } catch {
+                sharing.recordError(error.localizedDescription)
+                throw error
+            }
         }
+        if let lock { exit(try supervised(file, args, lock: lock)) }
+        let argv = ([file.path] + args).map { strdup($0) } + [nil]
+        defer { for word in argv { free(word) } }
+        guard argv.dropLast().allSatisfy({ $0 != nil }) else { throw POSIXError(.ENOMEM) }
         _ = argv.withUnsafeBufferPointer { execv(file.path, $0.baseAddress!) }
         throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
     }
