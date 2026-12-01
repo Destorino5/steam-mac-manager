@@ -17,7 +17,8 @@ enum Engine: String, CaseIterable, Identifiable {
         switch self {
         case .notProton: return "Use an activated CodeWeavers CrossOver or Preview app with the NotProton project’s game launcher and runtime files."
         case .hadron: return "Windows games on Apple Silicon"
-        case .bridgeplay, .protium: return "Download only in this alpha"
+        case .bridgeplay: return "Free WineCX engines for Apple Silicon. Choose a version or Latest in Steam."
+        case .protium: return "Download only in this alpha"
         }
     }
 
@@ -42,9 +43,10 @@ struct Release: Decodable {
     let assets: [Asset]
     var version: String { tag_name.hasPrefix("v") ? String(tag_name.dropFirst()) : tag_name }
 
-    func package(for engine: Engine) throws -> Asset {
+    func package(for engine: Engine, bridgeplayZIP: Bool = false) throws -> Asset {
+        let name = engine == .bridgeplay && bridgeplayZIP ? "Bridgeplay.zip" : engine.package(version: version)
         guard version.range(of: #"^[0-9]+(?:\.[0-9]+)+$"#, options: .regularExpression) != nil,
-              let asset = assets.first(where: { $0.name == engine.package(version: version) }),
+              let asset = assets.first(where: { $0.name == name }),
               asset.browser_download_url.absoluteString == "https://github.com/\(engine.repository)/releases/download/\(tag_name)/\(asset.name)",
               let digest = asset.digest, digest.range(of: #"^sha256:[0-9a-f]{64}$"#, options: .regularExpression) != nil else {
             throw ManagerError("The release format or published SHA-256 changed. Check the upstream release.")
@@ -56,6 +58,11 @@ struct Release: Decodable {
     static let crossOverComponents = Release(tag_name: "v1.2.9", assets: [
         Asset(name: "NotProton.zip", browser_download_url: URL(string: "https://github.com/NotProtonNot/NotProton/releases/download/v1.2.9/NotProton.zip")!,
               digest: "sha256:6837e38327e904dd60ef6dbeb06afa8e0c48233c8632e0a60365c88928237a69")
+    ])
+
+    static let bridgeplayRuntime = Release(tag_name: "v" + BridgeplayBuild.upstream, assets: [
+        Asset(name: "Bridgeplay.zip", browser_download_url: URL(string: "https://github.com/raymondchins/Bridgeplay/releases/download/v" + BridgeplayBuild.upstream + "/Bridgeplay.zip")!,
+              digest: "sha256:" + BridgeplayBuild.packageDigest)
     ])
 
     static func latest(_ engine: Engine) async throws -> Release {
@@ -112,8 +119,8 @@ struct Release: Decodable {
         return "sha256:" + hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    func download(_ engine: Engine, into root: URL) async throws -> URL {
-        let asset = try package(for: engine)
+    func download(_ engine: Engine, into root: URL, bridgeplayZIP: Bool = false) async throws -> URL {
+        let asset = try package(for: engine, bridgeplayZIP: bridgeplayZIP)
         guard let expected = asset.digest else { throw ManagerError("The upstream package has no SHA-256.") }
         let folder = root.appendingPathComponent(engine.rawValue).appendingPathComponent(version)
         try files.createDirectory(at: folder, withIntermediateDirectories: true)

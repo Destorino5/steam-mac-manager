@@ -22,6 +22,26 @@ for version in 11.17 11.15; do
     test ! -e "$build/notproton.dylib"
     test -x "$build/appinfo"
 done
+# Exercise SMM's shipped Steam entry with the actual released WineCX launcher in a disposable library.
+sh scripts/build-fex-runner.sh "$tmp/fex-runner" native
+root="$tmp/Library/Application Support/Steam Mac Manager"
+id=smm-proton-bridgeplay-latest
+entry="$root/compatibilitytools.d/$id"
+mkdir -p "$entry"
+cp "$tmp/fex-runner" "$entry/run"
+cat > "$entry/smm-choice.json" <<'JSON'
+{"choice":{"engine":"bridgeplay","preview":false,"title":"SMM Bridgeplay WineCX Latest"},"hashes":{"compatibilitytool.vdf":"","toolmanifest.vdf":"","run":""}}
+JSON
+base="$tmp/Game Library/steamapps/compatdata/3590560"
+test "$(STEAM_COMPAT_DATA_PATH="$base" STEAM_COMPAT_APP_ID=3590560 "$entry/run" getcompatpath)" = "$base/smm-bridgeplay"
+test ! -e "$base/pfx"
+python3 - "$helper" "$store" <<'PYTEST'
+import fcntl, pathlib, subprocess, sys
+store = pathlib.Path(sys.argv[2])
+with (store / "Builds/winecx-11.17/use.lock").open() as lock:
+    fcntl.flock(lock, fcntl.LOCK_SH)
+    assert subprocess.run([sys.argv[1], "disable", store, "11.17"]).returncode != 0
+PYTEST
 "$helper" disable "$store" 11.17
 test ! -e "$store/Builds/winecx-11.17"
 "$helper" verify "$store" 11.15

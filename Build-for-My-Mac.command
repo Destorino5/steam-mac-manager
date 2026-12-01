@@ -10,8 +10,8 @@ if ! xcrun --find swiftc >/dev/null 2>&1; then
     echo "Install Apple's Command Line Tools for Xcode, then open this file again." >&2
     exit 1
 fi
-if [[ -f .build/steam-provider/source.tar.gz && -f .build/crossover-import-source/selected/CrossOverImporter.swift ]]; then
-    SMM_PROVIDER_BUILT=1 SMM_IMPORTER_SOURCES_READY=1 sh scripts/package.sh
+if [[ -f .build/steam-provider/source.tar.gz && -f .build/crossover-import-source/selected/CrossOverImporter.swift && -f .build/bridgeplay-source/selected/BridgeplaySetup.swift ]]; then
+    SMM_PROVIDER_BUILT=1 SMM_IMPORTER_SOURCES_READY=1 SMM_BRIDGEPLAY_SOURCES_READY=1 sh scripts/package.sh
 else
     sh scripts/package.sh
 fi

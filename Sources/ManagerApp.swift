@@ -30,6 +30,8 @@ final class Manager: ObservableObject {
     @Published var prefixes: [GamePrefix] = []
     @Published var hadronReleases: [Release] = []
     @Published var hadronBuilds: [HadronBuild] = []
+    @Published var bridgeplayBuilds = [BridgeplayBuild]()
+    @Published var archivedBridgeplayBuilds = [BridgeplayBuild]()
     @Published var crossOverChoices = [String]()
     @Published var crossOverError: String?
     @Published var selectedComponents: NotProtonComponents?
@@ -76,6 +78,8 @@ final class Manager: ObservableObject {
             crossOverChoices = SteamChoice.crossOver(try CrossOverRelease.available(in: support)).filter { $0.pin != nil }.map(\.title)
             crossOverError = nil
         } catch { crossOverChoices = []; crossOverError = error.localizedDescription }
+        bridgeplayBuilds = BridgeplayBuild.staged(in: support)
+        archivedBridgeplayBuilds = BridgeplayBuild.allCases.filter { $0.ready(in: $0.folder(in: BridgeplayBuild.store(in: support), archived: true)) }
         selectedComponents = NotProtonComponents.selected(in: support)
         let receipts = support.appendingPathComponent("Steam Mac Manager/CrossOver Imports/Builds")
         hasImportedCrossOver = (try? files.contentsOfDirectory(atPath: receipts.path).contains { $0.hasSuffix(".tsv") }) == true
@@ -209,6 +213,37 @@ final class Manager: ObservableObject {
         }
     }
 
+    func changeBridgeplay(_ build: BridgeplayBuild, disable: Bool = false) {
+        guard #available(macOS 26, *) else { message = "Bridgeplay WineCX requires macOS 26 or later and Rosetta 2."; return }
+        do { try requireSteamClosed() } catch { message = error.localizedDescription; return }
+        let root = BridgeplayBuild.store(in: support), downloads = packages, registration = steamChoices
+        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/BridgeplaySetup").path
+        let cached = archivedBridgeplayBuilds.contains(build)
+        activity(disable ? "Disabling WineCX " + build.rawValue + "…" : "Preparing Bridgeplay WineCX " + build.rawValue + "…") {
+            try await Task.detached {
+                let command: [String]
+                if disable { command = ["disable", root.path, build.rawValue] }
+                else if cached { command = ["enable", root.path, build.rawValue] }
+                else if build.ready(in: build.folder(in: root)) { command = ["verify", root.path, build.rawValue] }
+                else {
+                    let archive = try await Release.bridgeplayRuntime.download(.bridgeplay, into: downloads, bridgeplayZIP: true)
+                    command = ["stage", root.path, build.rawValue, archive.path]
+                }
+                try requireSteamClosed()
+                try runProcess(helper, command)
+            }.value
+            let result = disable ? "WineCX " + build.rawValue + " is disabled. Its engine is available offline and its game prefixes were kept." :
+                "Bridgeplay WineCX " + build.rawValue + " is ready."
+            guard registration.enabled, registration.config.host == .manager else {
+                return result + (disable ? "" : " Choose Status → Set Up Steam, then open the game’s Compatibility page.")
+            }
+            do {
+                _ = try await Task.detached { try registration.sync(installProvider: true, requireSteamQuit: requireSteamClosed) }.value
+                return result + " Reopen Steam to see the updated choices."
+            } catch { return result + " Quit Steam and choose Status → Sync Steam Compatibility Tools. " + error.localizedDescription }
+        }
+    }
+
     func stageHadron(_ release: Release) {
         let versions = HadronVersions(config: integration), root = packages, choices = steamChoices
         activity("Staging Hadron \(release.version)…") {
@@ -221,6 +256,17 @@ final class Manager: ObservableObject {
     }
 
     func requireSteamQuit() throws { try requireSteamClosed() }
+
+    func changeBridgeplayPrefix(_ prefix: GamePrefix) {
+        activity(prefix.isBridgeplayArchive ? "Restoring the Bridgeplay prefix…" : "Archiving the Bridgeplay prefix…") {
+            try requireSteamClosed()
+            try await Task.detached {
+                if prefix.isBridgeplayArchive { try prefix.restoreBridgeplay() } else { try prefix.archiveBridgeplay() }
+            }.value
+            return prefix.isBridgeplayArchive ? "Bridgeplay will use the restored prefix on its next launch." :
+                "The previous Bridgeplay prefix is available under Archived Bridgeplay. The next launch creates a fresh prefix."
+        }
+    }
 
     func backup(_ prefix: GamePrefix) {
         let picker = NSOpenPanel()
@@ -313,6 +359,7 @@ enum Pane: String, CaseIterable, Identifiable {
 }
 
 struct ManagerWindow: View {
+    @State private var bridgeplayPrefix: GamePrefix?
     @StateObject private var manager = Manager()
     @State private var removingChoices = false
     @State private var pane: Pane? = .status
@@ -344,6 +391,11 @@ struct ManagerWindow: View {
         .alert("Steam Mac Manager", isPresented: Binding(get: { manager.message != nil }, set: { if !$0 { manager.message = nil } })) {
             Button("OK") { manager.message = nil }
         } message: { Text(manager.message ?? "") }
+        .confirmationDialog(bridgeplayPrefix?.isBridgeplayArchive == true ? "Restore this Bridgeplay prefix?" : "Archive this Bridgeplay prefix and start fresh?",
+                            isPresented: Binding(get: { bridgeplayPrefix != nil }, set: { if !$0 { bridgeplayPrefix = nil } }),
+                            presenting: bridgeplayPrefix) { prefix in
+            Button(prefix.isBridgeplayArchive ? "Restore Archive" : "Archive & Start Fresh") { manager.changeBridgeplayPrefix(prefix) }
+        } message: { _ in Text("Quit Steam first. The archive keeps this game’s Bridgeplay prefix and local saves together.") }
         .confirmationDialog("Set up Steam Mac Manager for Steam?", isPresented: $settingUp) {
             Button("Set Up Steam") { manager.syncSteamChoices(setup: true) }
         } message: { Text("With Steam closed, SMM backs up the current Steam launcher and installs its compatibility integration. Steam will show SMM runtime choices. You can restore the previous launcher here.") }
@@ -358,7 +410,7 @@ struct ManagerWindow: View {
         GroupBox("Steam compatibility") {
             VStack(alignment: .leading, spacing: 10) {
                 LabeledContent("Current integration", value: manager.host.rawValue)
-                Text("Stage Hadron in Runtimes, then set up Steam. Each game’s Compatibility page offers pinned builds and Latest. Import a licensed CrossOver app in Runtimes to add its FEX and Rosetta choices.")
+                Text("Stage Hadron or Bridgeplay WineCX in Runtimes, then set up Steam. Each game’s Compatibility page offers pinned builds and Latest. Import a licensed CrossOver app in Runtimes to add its FEX and Rosetta choices.")
                     .foregroundStyle(.secondary)
                 HStack {
                     if manager.host == .manager {
@@ -402,6 +454,12 @@ struct ManagerWindow: View {
                             if let note = manager.componentNote { Text(note).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
                             ForEach(manager.crossOverChoices, id: \.self) { Text($0).font(.callout) }
                             if let error = manager.crossOverError { Text(error).foregroundStyle(.secondary) }
+                        } else if engine == .bridgeplay {
+                            Link("Bridgeplay by raymondchins and contributors", destination: URL(string: "https://github.com/raymondchins/Bridgeplay")!).font(.callout)
+                            Text("Integration  " + BridgeplayBuild.upstream + "     Latest upstream  " + latest).font(.callout)
+                            if manager.bridgeplayBuilds.isEmpty {
+                                Text("WineCX requires macOS 26 or later and Rosetta 2.").font(.callout)
+                            } else { Text("Enabled WineCX  " + manager.bridgeplayBuilds.map(\.rawValue).joined(separator: ", ")).font(.callout) }
                         } else { Text("Installed app  \(current)     Latest  \(latest)").font(.callout.monospacedDigit()) }
                         if engine == .hadron {
                             if !manager.hadronBuilds.isEmpty {
@@ -420,6 +478,21 @@ struct ManagerWindow: View {
                                 }
                             }.disabled(manager.busy != nil || manager.hadronReleases.isEmpty)
                         }.fixedSize()
+                    } else if engine == .bridgeplay {
+                        VStack(alignment: .trailing, spacing: 6) {
+                            Menu("Manage WineCX…") {
+                                ForEach(BridgeplayBuild.allCases, id: \.self) { build in
+                                    if manager.bridgeplayBuilds.contains(build) {
+                                        Button("Verify WineCX " + build.rawValue) { manager.changeBridgeplay(build) }
+                                        Button("Disable WineCX " + build.rawValue) { manager.changeBridgeplay(build, disable: true) }
+                                    } else {
+                                        Button((manager.archivedBridgeplayBuilds.contains(build) ? "Enable WineCX " : "Stage WineCX ") + build.rawValue) { manager.changeBridgeplay(build) }
+                                    }
+                                }
+                            }
+                            Button("Download Upstream App") { manager.download([.bridgeplay]) }
+                                .font(.caption).buttonStyle(.link).disabled(manager.releases[.bridgeplay] == nil)
+                        }.disabled(manager.busy != nil)
                     } else if engine == .notProton {
                         VStack(alignment: .trailing, spacing: 6) {
                             Button("Add CrossOver App…") { manager.importCrossOver(chooseApp: true) }
@@ -449,7 +522,9 @@ struct ManagerWindow: View {
                     Button("Reveal") {
                         NSWorkspace.shared.activateFileViewerSelecting([files.fileExists(atPath: prefix.url.path) ? prefix.url : prefix.state.root])
                     }
-                    if let phase = prefix.archivePhase {
+                    if prefix.isBridgeplayArchive {
+                        Button("Restore Archive…") { bridgeplayPrefix = prefix }.disabled(manager.busy != nil)
+                    } else if let phase = prefix.archivePhase {
                         let action: Manager.Recovery = phase == .archived ? .restore : .finish
                         if phase == .archived {
                             Button("Copy Switch Report") { manager.copySwitchReport(prefix) }.disabled(manager.busy != nil)
@@ -457,18 +532,22 @@ struct ManagerWindow: View {
                         Button(action.rawValue + "…") { manager.recover(prefix, using: action) }.disabled(manager.busy != nil)
                     } else {
                         Button("Back Up…") { manager.backup(prefix) }.disabled(manager.busy != nil || !files.fileExists(atPath: prefix.url.path))
-                        Menu("Game State") {
-                            Button("Copy Switch Report") { manager.copySwitchReport(prefix) }
-                            if prefix.label == "Default" {
-                                if prefix.appID == HoloCureSaves.appID {
-                                    Button("Share HoloCure Save with Hadron…") { manager.recover(prefix, using: .share) }
-                                    Button("Stop Sharing HoloCure Save…") { manager.recover(prefix, using: .unshare) }
-                                    Divider()
+                        if prefix.label == "Bridgeplay (managed)" {
+                            Button("Archive & Start Fresh…") { bridgeplayPrefix = prefix }.disabled(manager.busy != nil)
+                        } else {
+                            Menu("Game State") {
+                                Button("Copy Switch Report") { manager.copySwitchReport(prefix) }
+                                if prefix.label == "Default" {
+                                    if prefix.appID == HoloCureSaves.appID {
+                                        Button("Share HoloCure Save with Hadron…") { manager.recover(prefix, using: .share) }
+                                        Button("Stop Sharing HoloCure Save…") { manager.recover(prefix, using: .unshare) }
+                                        Divider()
+                                    }
+                                    Button("Repair CrossOver FEX…") { manager.recover(prefix, using: .fex) }
+                                    Button("Archive Default & Start Fresh…") { manager.recover(prefix, using: .archive) }
                                 }
-                                Button("Repair CrossOver FEX…") { manager.recover(prefix, using: .fex) }
-                                Button("Archive Default & Start Fresh…") { manager.recover(prefix, using: .archive) }
-                            }
-                        }.fixedSize().disabled(manager.busy != nil)
+                            }.fixedSize().disabled(manager.busy != nil)
+                        }
                     }
                 }.padding(5)
             }

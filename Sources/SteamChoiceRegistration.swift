@@ -19,9 +19,9 @@ struct SteamChoiceRegistration {
             }
             let record = try JSONDecoder().decode(Self.self, from: Data(contentsOf: receipt))
             let choice = record.choice
-            let names: Set<String> = choice.engine == .hadron
-                ? ["compatibilitytool.vdf", "toolmanifest.vdf", "run", "hadron-adapter"]
-                : ["compatibilitytool.vdf", "toolmanifest.vdf", "run", "build", "flavor"]
+            var names: Set<String> = ["compatibilitytool.vdf", "toolmanifest.vdf", "run"]
+            if choice.engine == .hadron { names.insert("hadron-adapter") }
+            if choice.engine.isCrossOver { names.formUnion(["build", "flavor"]) }
             guard SteamChoice.ownsName(dir.lastPathComponent), choice.id == dir.lastPathComponent,
                   Set(record.hashes.keys) == names else { throw ManagerError("The managed Steam choice has an unfamiliar receipt.") }
             if verify {
@@ -42,7 +42,7 @@ struct SteamChoiceRegistration {
     func desired(hadronOnly: Bool = false) throws -> [SteamChoice] {
         let hadron = SteamChoice.hadron(try HadronVersions(config: config).staged())
         if hadronOnly { return hadron }
-        return try hadron + SteamChoice.crossOver(CrossOverRelease.available(in: config.support))
+        return try hadron + SteamChoice.crossOver(CrossOverRelease.available(in: config.support)) + SteamChoice.bridgeplay(BridgeplayBuild.staged(in: config.support))
     }
 
     private func existing() throws -> [URL] {
@@ -79,7 +79,7 @@ struct SteamChoiceRegistration {
             let adapter = dir.appendingPathComponent("hadron-adapter")
             try files.copyItem(at: config.resources.appendingPathComponent("tool/run"), to: adapter)
             try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: adapter.path)
-        } else {
+        } else if choice.engine.isCrossOver {
             guard let build = choice.panelBuild else { throw ManagerError("Missing CrossOver panel build.") }
             try Data((build + "\n").utf8).write(to: dir.appendingPathComponent("build"))
             try Data((choice.engine.rawValue + "\n").utf8).write(to: dir.appendingPathComponent("flavor"))
@@ -135,6 +135,7 @@ struct SteamChoiceRegistration {
             if !ready.contains(c.id) { return 8 }
             if c.pin != nil { return 6 }
             if c.engine == .hadron { return 0 }
+            if c.engine == .bridgeplay { return 4 }
             return c.preview ? 3 : 1
         }
         let lines = installed.sorted {
@@ -172,7 +173,7 @@ struct SteamChoiceRegistration {
             }
             guard installProvider || host == .manager else { throw ManagerError("Use Set Up Steam to install the SMM compatibility integration.") }
             let ready = try desired()
-            guard !ready.isEmpty else { throw ManagerError("Stage a Hadron release in Runtimes or import a supported CrossOver app in Runtimes, then sync.") }
+            guard !ready.isEmpty || (host == .manager && enabled) else { throw ManagerError("Stage Hadron or Bridgeplay, or import CrossOver in Runtimes, then sync.") }
             let retired = try migration.registrations()
             let map = try migration.replacements(choices: ready, deployed: CrossOverRelease.available(in: config.support), oldHost: host)
             // Carry an alpha.8 pin across even if its package is temporarily unavailable.
@@ -182,8 +183,9 @@ struct SteamChoiceRegistration {
                 if ids.insert(choice.id).inserted { offered.append(choice) }
             }
             try CrossOverRelease.installLauncher(provider.payload.appendingPathComponent("crossover-run"), in: config.support)
-            if offered.contains(where: { $0.engine == .hadron }) { try config.installPanel() }
-            try publish(offered, retire: [])
+            if offered.contains(where: { !$0.engine.isCrossOver }) { try config.installPanel() }
+            let disabled = try existing().filter { $0.lastPathComponent.hasPrefix("smm-proton-bridgeplay-") && !ids.contains($0.lastPathComponent) }
+            try publish(offered, retire: disabled)
             try storeInventory(current: ready)
             try requireSteamQuit()
             if installProvider { try provider.install(requireQuit: requireSteamQuit) }
@@ -202,7 +204,7 @@ struct SteamChoiceRegistration {
             try requireSteamQuit()
             let choices = try desired()
             try CrossOverRelease.installLauncher(SteamProvider(config: config).payload.appendingPathComponent("crossover-run"), in: config.support)
-            try publish(choices.filter { $0.engine != .hadron }, retire: [])
+            try publish(choices.filter { $0.engine.isCrossOver }, retire: [])
             try storeInventory(current: choices)
             return true
         }

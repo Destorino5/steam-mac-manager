@@ -40,6 +40,7 @@ const fex = ['notproton-fex', guarded, 'smm-proton-cx-fex-preview-latest', 'smm-
 const rosetta = ['notproton-26.3', 'smm-proton-cx-rosetta-preview-27.0.0.41303-fex',
     'smm-proton-cx-rosetta-preview-latest', 'smm-proton-cx-rosetta-stable-latest', 'smm-proton-cx-rosetta-stable-26.3.0.39832'];
 const hadronIDs = [tool, 'smm-proton-hadron-0.4.0-db928256', 'smm-proton-hadron-0.4.1-b987338b', 'smm-proton-hadron-latest'];
+const bridgeplay = ['smm-proton-bridgeplay-11.15', 'smm-proton-bridgeplay-11.17', 'smm-proton-bridgeplay-latest'];
 const hud = 'Hadron Metal HUD';
 const scale = 'Hadron MetalFX upscaling';
 const expected = [hud, scale, 'Hadron vertical sync', 'Hadron precise scrolling'].sort();
@@ -67,6 +68,22 @@ for (const form of Object.keys(FORMS)) {
     assert(!labels(rows('smm-proton-cx-fex-preview-latest')).includes('Scoped Rosetta plugin'));
     assert(labels(rows('smm-proton-cx-rosetta-preview-latest')).includes('Scoped Rosetta plugin'));
     assert(!labels(rows('smm-proton-cx-rosetta-preview-latest')).includes('Scoped FEX plugin'));
+    for (const id of bridgeplay) {
+        const selected = rows(id, '-novid');
+        const fields = labels(selected);
+        assert.deepEqual(fields.filter(n => n.startsWith('Bridgeplay ')).sort(),
+            ['Bridgeplay Metal HUD', 'Bridgeplay Retina mode', 'Bridgeplay graphics backend'].sort());
+        assert(!fields.includes(hud) && !fields.includes('MSync'));
+        selected.find(n => n.props.label === 'Bridgeplay graphics backend').props.onChange({ data: 'dxvk' });
+        const options = written.at(-1).opts;
+        assert.equal(options, 'SMM_BRIDGEPLAY_BACKEND=dxvk -novid');
+        rows(id, options).find(n => n.props.label === 'Bridgeplay Metal HUD').props.onChange(true);
+        const enabled = written.at(-1).opts;
+        assert(enabled.includes('SMM_BRIDGEPLAY_HUD=1'));
+        rows(id, enabled).find(n => n.props.label === 'Bridgeplay Metal HUD').props.onChange(false);
+        assert.equal(written.at(-1).opts, options);
+        for (const other of [tool, ...rosetta, ...fex]) assert(!labels(rows(other)).includes('Bridgeplay Metal HUD'));
+    }
     const hadron = rows(hadronIDs[1]);
     assert.deepEqual(labels(hadron).filter(name => name.startsWith('Hadron ')).sort(), expected);
     assert(!labels(hadron).includes('MSync'));

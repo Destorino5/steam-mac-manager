@@ -1,7 +1,7 @@
-// Steam on macOS accepts these Hadron settings as ordinary game arguments.
+// Steam on macOS accepts these managed settings as ordinary game arguments.
 (o, id, wrapped) => {
-    const key = "SMM_HADRON_(?:HUD|SCROLL|SCALE|VSYNC)";
-    const setting = new RegExp("^(" + key + ")=(1|off|on|game|1\\.5|1\\.72|2\\.0|3\\.0)$");
+    const key = "(?:SMM_HADRON_(?:HUD|SCROLL|SCALE|VSYNC)|SMM_BRIDGEPLAY_(?:HUD|RETINA|BACKEND))";
+    const setting = new RegExp("^(" + key + ")=(1|off|on|game|auto|dxmt|dxvk|1\\.5|1\\.72|2\\.0|3\\.0)$");
     const old = new RegExp("^\\s*(?:(?:/usr/bin/)?env\\s+)?((?:" + key + "=[\\w.]+\\s+)*)%command%(?:\\s+|$)", "i").exec(o);
     if (/%command%/i.test(o) && !old) return wrapped;
 

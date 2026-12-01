@@ -55,9 +55,9 @@
 +    if (n < 4) return 0;
 +
 +    int hadron = !strncmp(field[0], "smm-proton-hadron-", strlen("smm-proton-hadron-"));
-+    int cross = !strncmp(field[0], "smm-proton-cx-", strlen("smm-proton-cx-"));
++    int bp = !strncmp(field[0], "smm-proton-bridgeplay-", strlen("smm-proton-bridgeplay-")), cross = !strncmp(field[0], "smm-proton-cx-", strlen("smm-proton-cx-"));
 +    if (!is_tool_name(field[0]) || !is_display(field[3]) ||
-+        !(hadron ? !strcmp(field[1], "-") && !strcmp(field[2], "hadron")
++        !((hadron || bp) ? !strcmp(field[1], "-") && !strcmp(field[2], hadron ? "hadron" : "bridgeplay")
 +                 : cross && np_is_build_id(field[1]) &&
 +                   (!strcmp(field[2], "fex") || !strcmp(field[2], "rosetta"))))
          return 0;
@@ -67,7 +67,7 @@
  
      snprintf(out->name, sizeof(out->name), "%s", field[0]);
 -    snprintf(out->build, sizeof(out->build), "%s", field[1]);
-+    snprintf(out->build, sizeof(out->build), "%s", hadron ? "" : field[1]);
++    snprintf(out->build, sizeof(out->build), "%s", (hadron || bp) ? "" : field[1]);
      snprintf(out->flavor, sizeof(out->flavor), "%s", field[2]);
      snprintf(out->display, sizeof(out->display), "%s", field[3]);
 +    out->source[0] = '\0';
@@ -340,7 +340,7 @@
      "const t=np.details,o=t.strLaunchOptions||\"\",tn=t.strCompatToolName||\"" NP_FALLBACK_TOOL "\"," \
      "fex=" NP_FEX_TOOLS ".indexOf(tn)>=0,ot=" NP_OUR_TOOLS ".find(x=>x[0]===tn)," \
 -    "L=MSCXLaunch(o,t.unAppID),g=L.g,has=k=>L.k.includes(k)," \
-+    "hd=tn.startsWith(\"smm-proton-hadron-\"),raw=MSCXLaunch(o,t.unAppID)," \
++    "hd=tn.startsWith(\"smm-proton-hadron-\")||tn.startsWith(\"smm-proton-bridgeplay-\"),raw=MSCXLaunch(o,t.unAppID)," \
 +    "L=hd?(" SMM_HADRON_OPTIONS ")(o,t.unAppID,raw):raw,g=L.g,has=k=>L.k.includes(k)," \
      "lost=globalThis.MSCXDefaultsLost,DF=lost||!(tn===\"" NP_FALLBACK_TOOL "\"||ot)?{}:(" NP_CX_BUILDS ".find(x=>x.id===tn)" \
      "||ot&&" NP_CX_BUILDS ".find(x=>x.build===ot[1]&&x.runner===(fex?\"fex\":\"rosetta\"))" \

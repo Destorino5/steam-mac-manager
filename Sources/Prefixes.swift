@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 struct GamePrefix: Identifiable {
@@ -7,6 +8,7 @@ struct GamePrefix: Identifiable {
     let state: DefaultState
     var archivePhase: DefaultState.Phase? = nil
     var id: String { url.path }
+    var isBridgeplayArchive: Bool { label == "Archived Bridgeplay" }
 
     static func libraries(in steam: URL) -> [URL] {
         var urls = [steam]
@@ -32,13 +34,22 @@ struct GamePrefix: Identifiable {
             guard !appID.isEmpty, appID.utf8.allSatisfy({ (48...57).contains($0) }) else { return [] }
             let dir = root.appendingPathComponent(appID)
             let state = DefaultState(root: dir)
-            var entries = [("Default", "pfx"), ("Hadron (managed)", "smm-hadron/pfx")].compactMap { label, path -> GamePrefix? in
+            var entries = [("Default", "pfx"), ("Hadron (managed)", "smm-hadron/pfx"), ("Bridgeplay (managed)", "smm-bridgeplay/pfx")].compactMap { label, path -> GamePrefix? in
                 let url = dir.appendingPathComponent(path)
                 var directory: ObjCBool = false
                 let hasPrefix = files.fileExists(atPath: url.path, isDirectory: &directory) && directory.boolValue
                 let hasState = label == "Default" && DefaultState.names.dropFirst().contains { files.fileExists(atPath: dir.appendingPathComponent($0).path) }
                 guard hasPrefix || hasState else { return nil }
                 return GamePrefix(appID: appID, label: label, url: url, state: state)
+            }
+            let bpArchives = dir.appendingPathComponent("smm-bridgeplay-archives")
+            if (try? DefaultState.type(bpArchives)) == .typeDirectory {
+                let stored = (try? files.contentsOfDirectory(at: bpArchives, includingPropertiesForKeys: nil)) ?? []
+                for archive in stored.sorted(by: { $0.path < $1.path }) where UUID(uuidString: archive.lastPathComponent) != nil {
+                    if (try? DefaultState.type(archive)) == .typeDirectory {
+                        entries.append(GamePrefix(appID: appID, label: "Archived Bridgeplay", url: archive, state: state))
+                    }
+                }
             }
             for (folder, archive) in (try? state.archives()) ?? [] {
                 entries.append(GamePrefix(appID: appID, label: "Archived Default", url: folder, state: state, archivePhase: archive.phase))
@@ -47,7 +58,41 @@ struct GamePrefix: Identifiable {
         }
     }
 
+    private func withBridgeplayOffline<T>(_ action: () throws -> T) throws -> T {
+        let parent = url.deletingLastPathComponent()
+        guard try DefaultState.type(state.root) == .typeDirectory, try DefaultState.type(parent) == .typeDirectory,
+              try DefaultState.type(url) == .typeDirectory, parent.lastPathComponent == "smm-bridgeplay" else { throw ManagerError("The Bridgeplay prefix moved or points elsewhere.") }
+        let fd = open(parent.appendingPathComponent(".notproton-prefix.lock").path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { throw ManagerError("Could not open the Bridgeplay prefix lock.") }
+        defer { close(fd) }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw ManagerError("Quit the Bridgeplay game before changing this prefix.") }
+        try DefaultState.requireIdleWine(url)
+        return try action()
+    }
+
+    func archiveBridgeplay() throws {
+        try withBridgeplayOffline {
+            let archives = state.root.appendingPathComponent("smm-bridgeplay-archives")
+            if let type = try DefaultState.type(archives) {
+                guard type == .typeDirectory else { throw ManagerError("The Bridgeplay archive folder is occupied.") }
+            } else { try files.createDirectory(at: archives, withIntermediateDirectories: false) }
+            // One exclusive rename keeps the Wine prefix, sidecars and local saves together.
+            try DefaultState.move(url.deletingLastPathComponent(), to: archives.appendingPathComponent(UUID().uuidString))
+        }
+    }
+
+    func restoreBridgeplay() throws {
+        let archives = state.root.appendingPathComponent("smm-bridgeplay-archives")
+        guard isBridgeplayArchive, url.deletingLastPathComponent().standardizedFileURL.path == archives.standardizedFileURL.path,
+              try DefaultState.type(state.root) == .typeDirectory, try DefaultState.type(archives) == .typeDirectory,
+              try DefaultState.type(url) == .typeDirectory, UUID(uuidString: url.lastPathComponent) != nil else { throw ManagerError("Unrecognised Bridgeplay archive.") }
+        let target = state.root.appendingPathComponent("smm-bridgeplay")
+        guard try DefaultState.type(target) == nil else { throw ManagerError("Archive the current Bridgeplay prefix first, then restore this one.") }
+        try DefaultState.move(url, to: target)
+    }
+
     func backup(to folder: URL) throws -> URL {
+        if label == "Bridgeplay (managed)" { return try withBridgeplayOffline { try copyPrefix(to: folder, materialiseSave: false) } }
         if appID == HoloCureSaves.appID, archivePhase == nil {
             return try state.offline(includeHadron: true) {
                 let parent = folder.resolvingSymlinksInPath().standardizedFileURL.path
@@ -65,7 +110,8 @@ struct GamePrefix: Identifiable {
         guard parent.path != source.path, !parent.path.hasPrefix(source.path + "/") else {
             throw ManagerError("Choose a backup folder outside the prefix.")
         }
-        let name = "\(appID)-\(label == "Default" ? "default" : "hadron")-" + UUID().uuidString
+        let family = label == "Bridgeplay (managed)" ? "bridgeplay" : (label == "Hadron (managed)" ? "hadron" : "default")
+        let name = "\(appID)-\(family)-" + UUID().uuidString
         let staging = parent.appendingPathComponent("." + name)
         let destination = parent.appendingPathComponent(name)
         defer { try? files.removeItem(at: staging) }

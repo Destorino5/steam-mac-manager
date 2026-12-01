@@ -12,9 +12,11 @@ import Foundation
                 throw ManagerError("Launch this registered compatibility tool from Steam.")
             }
             let support = tools.deletingLastPathComponent().deletingLastPathComponent()
-            let args = Array(CommandLine.arguments.dropFirst())
-            let verb = args.first ?? ""
+            let raw = Array(CommandLine.arguments.dropFirst())
+            let verb = raw.first ?? ""
             let choice = try SteamChoiceRegistration.Receipt.read(folder, verify: false).choice
+            if choice.engine == .bridgeplay { try launchBridgeplay(choice, in: support, arguments: raw) }
+            let args = Array(raw.prefix(2)) + raw.dropFirst(2).filter { bridgeplayOptions[$0] == nil }
             if choice.engine == .hadron {
                 if verb != "getcompatpath" {
                     let selected = try HadronVersions.launchDirectory(in: support, pin: choice.pin)
@@ -25,14 +27,63 @@ import Foundation
             let selected = try choice.crossOverTarget(in: support)
             let run = try selected.privateRunner(in: support)
             if selected.engine == .fex { try checkFEX(support: support, build: selected.build, verb: verb) }
-            let hadronSettings: Set<String> = ["SMM_HADRON_HUD=1", "SMM_HADRON_SCROLL=1", "SMM_HADRON_VSYNC=game",
-                "SMM_HADRON_VSYNC=on", "SMM_HADRON_VSYNC=off", "SMM_HADRON_SCALE=off", "SMM_HADRON_SCALE=1.5",
-                "SMM_HADRON_SCALE=1.72", "SMM_HADRON_SCALE=2.0", "SMM_HADRON_SCALE=3.0"]
             try execute(run, Array(args.prefix(2)) + args.dropFirst(2).filter { !hadronSettings.contains($0) })
         } catch {
             FileHandle.standardError.write(Data(("Steam Mac Manager: " + error.localizedDescription + "\n").utf8))
             exit(1)
         }
+    }
+
+    private static let hadronSettings: Set<String> = ["SMM_HADRON_HUD=1", "SMM_HADRON_SCROLL=1", "SMM_HADRON_VSYNC=game",
+        "SMM_HADRON_VSYNC=on", "SMM_HADRON_VSYNC=off", "SMM_HADRON_SCALE=off", "SMM_HADRON_SCALE=1.5",
+        "SMM_HADRON_SCALE=1.72", "SMM_HADRON_SCALE=2.0", "SMM_HADRON_SCALE=3.0"]
+
+    private static let bridgeplayOptions = [
+        "SMM_BRIDGEPLAY_HUD=1": ("MTL_HUD_ENABLED", "1"),
+        "SMM_BRIDGEPLAY_RETINA=1": ("NOTPROTON_RETINA", "1"),
+        "SMM_BRIDGEPLAY_BACKEND=dxmt": ("NOTPROTON_BACKEND", "dxmt"),
+        "SMM_BRIDGEPLAY_BACKEND=dxvk": ("NOTPROTON_BACKEND", "dxvk"),
+        "SMM_BRIDGEPLAY_BACKEND=auto": ("NOTPROTON_BACKEND", "")
+    ]
+
+    private static func launchBridgeplay(_ choice: SteamChoice, in support: URL, arguments: [String]) throws -> Never {
+        guard let build = BridgeplayBuild.staged(in: support).first(where: { choice.pin == nil || $0.rawValue == choice.pin }) else {
+            throw ManagerError("Enable the selected WineCX build in SMM Runtimes.")
+        }
+        let folder = build.folder(in: BridgeplayBuild.store(in: support))
+        // Keep the running selection available until the upstream launch exits.
+        let use = open(folder.appendingPathComponent("use.lock").path, O_RDONLY | O_NOFOLLOW)
+        guard use >= 0 else { throw ManagerError("The selected WineCX build moved. Select an enabled build.") }
+        defer { close(use) }
+        guard flock(use, LOCK_SH | LOCK_NB) == 0, build.ready(in: folder) else { throw ManagerError("The selected WineCX build is being disabled.") }
+        let env = ProcessInfo.processInfo.environment
+        guard let path = env["STEAM_COMPAT_DATA_PATH"], path.hasPrefix("/"), !path.split(separator: "/").contains("..") else {
+            throw ManagerError("Steam did not supply a game data folder.")
+        }
+        let base = URL(fileURLWithPath: path).standardizedFileURL, id = base.lastPathComponent
+        let libraryData = base.deletingLastPathComponent()
+        guard !id.isEmpty, id.utf8.allSatisfy({ (48...57).contains($0) }), libraryData.lastPathComponent == "compatdata",
+              libraryData.deletingLastPathComponent().lastPathComponent == "steamapps",
+              env["STEAM_COMPAT_APP_ID"].map({ $0.isEmpty || $0 == "0" || $0 == id }) ?? true else { throw ManagerError("Unexpected Steam game data folder.") }
+        let data = base.appendingPathComponent("smm-bridgeplay"), templates = libraryData.appendingPathComponent("smm-bridgeplay-templates")
+        for dir in [base, data, data.appendingPathComponent("pfx"), templates] {
+            if let type = try DefaultState.type(dir), type != .typeDirectory { throw ManagerError("A Bridgeplay prefix or template folder points elsewhere.") }
+        }
+        let lock = URL(fileURLWithPath: templates.path + ".lock")
+        if let type = try DefaultState.type(lock), type != .typeRegular { throw ManagerError("The Bridgeplay template lock points elsewhere.") }
+        if arguments.first != "getcompatpath" { try files.createDirectory(at: data, withIntermediateDirectories: true) }
+        // The upstream sidebar writes to stock NotProton on older installations. SMM exposes these settings in Steam.
+        var variables = ["NOTPROTON_QUICK_SETTINGS": "0", "SMM_BRIDGEPLAY_BASE": base.path, "SMM_BRIDGEPLAY_SUPPORT": folder.path,
+                         "SMM_BRIDGEPLAY_TEMPLATES": templates.path, "STEAM_COMPAT_DATA_PATH": data.path, "STEAM_COMPAT_APP_ID": id]
+        var actual = Array(arguments.prefix(2))
+        for arg in arguments.dropFirst(2) {
+            if let (key, value) = bridgeplayOptions[arg] { variables[key] = value }
+            else if !hadronSettings.contains(arg) { actual.append(arg) }
+        }
+        for (key, value) in variables {
+            guard setenv(key, value, 1) == 0 else { throw POSIXError(.ENOMEM) }
+        }
+        try execute(folder.appendingPathComponent("tool/run"), actual)
     }
 
     private static func checkFEX(support: URL, build: String, verb: String) throws {

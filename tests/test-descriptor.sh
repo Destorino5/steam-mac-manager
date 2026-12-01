@@ -10,4 +10,5 @@ cp -R Resources/adapter/plugins "$work/plugins"
 if grep -q '^!' "$work/actual"; then cat "$work/actual"; exit 1; fi
 awk -F '\t' '$2=="tools" && $3=="smm-proton-hadron" {n++} END {exit n!=0}' "$work/actual"
 awk -F '\t' '$2=="tools" && $3=="smm-proton-hadron-*" {n++} END {exit n!=4}' "$work/actual"
-echo 'PASS all four descriptors accepted and scoped by the released NotProton parser'
+awk -F '\t' '$2=="tools" && $3=="smm-proton-bridgeplay-*" {n++} END {exit n!=3}' "$work/actual"
+echo 'PASS four Hadron controls and three Bridgeplay controls scoped by the released parser'

@@ -32,6 +32,11 @@ enum AppLog {
         fi
         """
         let paths = [
+            (#"open -n -g -b com.bridgeplay.Bridgeplay --args --notify "$title" "$subtitle" "$body" ||"#, ""),
+            ("Move Bridgeplay to Applications, open it and click Install.", "Quit Steam. In SMM Prefixes, select the Bridgeplay prefix and choose Archive & Start Fresh."),
+            ("Couldn't find the Bridgeplay app", "Open Steam Mac Manager to manage this prefix"),
+            (#"for shortcut in "$HOME"/Applications/*.app; do"#, #"for shortcut in "$np_support"/shortcuts/*.app; do"#),
+            ("com.notproton.launcher.$app_id", "io.github.destorino5.SteamMacManager.bridgeplay.$app_id"),
             (locations, #"np_support="${SMM_BRIDGEPLAY_SUPPORT:?Missing SMM Bridgeplay deployment}""#),
             (#"export CX_HOME="$HOME/Library/Application Support/CrossOver""#, #"export CX_HOME="$np_support/cx-home""#),
             (#"$(dirname "$STEAM_COMPAT_DATA_PATH")/notproton-template"#, #"$SMM_BRIDGEPLAY_TEMPLATES"#),
@@ -94,7 +99,7 @@ enum AppLog {
         _ = try await ValveFetcher.run(bridge: bridge, downloads: cache.appending(path: "Valve"))
         _ = try NtdllPatcher.stage(build: release.runner, runnerRoot: root, bridge: bridge)
         _ = try RunnerPatcher.install(build: release.runner, root: root, bridge: bridge)
-        for name in ["fonts", "appinfo", "iconmaker", "overlay-shim.dylib", "gamefixes"] {
+        for name in ["fonts", "appinfo", "iconmaker", "overlay-shim.dylib", "gamecontrollerdb.txt", "gamefixes"] {
             try fm.copyItem(at: payload.appending(path: name), to: runtime.appending(path: name == "gamefixes" ? "gamefixes-default" : name))
         }
         for name in ["appinfo", "iconmaker"] { try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: runtime.appending(path: name).path) }
@@ -102,6 +107,7 @@ enum AppLog {
         try writeLauncher(payload, into: runtime.appending(path: "tool"), build: build)
         let hash = try Digest.sha256(of: runtime.appending(path: "tool/run"))
         try Data(hash.utf8).write(to: runtime.appending(path: "launcher.sha256"))
+        try Data().write(to: runtime.appending(path: "use.lock"))
         try Data(build.receipt.utf8).write(to: runtime.appending(path: "smm-build"))
         try verify(build, in: runtime)
         try fm.moveItem(at: runtime, to: dest)
@@ -122,7 +128,15 @@ enum AppLog {
             where dir.lastPathComponent.hasPrefix(".stage-") && UUID(uuidString: String(dir.lastPathComponent.dropFirst(7))) != nil {
             if try fm.attributesOfItem(atPath: dir.path)[.type] as? FileAttributeType == .typeDirectory { try fm.removeItem(at: dir) }
         }
-        if args[0] == "disable" { try verify(build, in: live); try fm.moveItem(at: live, to: archived); return }
+        if args[0] == "disable" {
+            let use = open(live.appending(path: "use.lock").path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
+            guard use >= 0 else { throw failure("The WineCX build has no use lock.") }
+            defer { close(use) }
+            guard flock(use, LOCK_EX | LOCK_NB) == 0 else { throw failure("This WineCX build is running. Quit its games and try again.") }
+            try verify(build, in: live)
+            try fm.moveItem(at: live, to: archived)
+            return
+        }
         if fm.fileExists(atPath: live.path) || args[0] == "verify" { try verify(build, in: live); return }
         if fm.fileExists(atPath: archived.path) || args[0] == "enable" {
             try verify(build, in: archived)

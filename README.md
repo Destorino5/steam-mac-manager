@@ -1,6 +1,6 @@
 # Steam Mac Manager
 
-Play Windows Steam games on an Apple Silicon Mac and choose a runtime in each game’s **Properties → Compatibility** page. The free Hadron setup requires Steam and a staged Hadron release. Import an activated CrossOver or CrossOver Preview app in SMM to add separate FEX and Rosetta choices. SMM can be closed while you play.
+Play Windows Steam games on an Apple Silicon Mac and choose a runtime in each game’s **Properties → Compatibility** page. Hadron and Bridgeplay WineCX provide free runtime choices. Import an activated CrossOver or CrossOver Preview app in SMM to add separate FEX and Rosetta choices. SMM can be closed while you play.
 
 ## Set up Steam
 
@@ -13,19 +13,22 @@ Play Windows Steam games on an Apple Silicon Mac and choose a runtime in each ga
 | Family | Pin | Latest |
 | --- | --- | --- |
 | Hadron | Exact staged build | Highest staged release version |
+| Bridgeplay WineCX | Enabled WineCX 11.15 or 11.17 | Highest enabled WineCX version |
 | CrossOver FEX Preview | Exact FEX build and preview date | Newest deployed FEX preview date |
 | CrossOver Rosetta Preview | Exact Rosetta build and preview date | Newest deployed Rosetta preview date |
 | CrossOver stable | Version within its translator | Highest deployed stable version within its translator |
 
-Stable FEX entries appear when a supported stable FEX deployment is available. A new staged Hadron enters Steam’s menu after restart. Quit Steam before importing a CrossOver build. An active SMM setup publishes new choices automatically. If a stock installer previously took over Steam, use **Status → Set Up Steam…** once after importing. SMM uses a private launcher for each licensed deployment. On the Hadron panel, the HUD, MetalFX, vertical sync and scrolling controls write per-game settings. **Runtimes** also checks releases and downloads packages for Bridgeplay and Protium.
+Stable FEX entries appear when a supported stable FEX deployment is available. A new staged Hadron enters Steam’s menu after restart. Quit Steam before importing a CrossOver build. An active SMM setup publishes new choices automatically. If a stock installer previously took over Steam, use **Status → Set Up Steam…** once after importing. SMM uses a private launcher for each licensed deployment. On the Hadron panel, the HUD, MetalFX, vertical sync and scrolling controls write per-game settings. **Runtimes** also checks releases and downloads the upstream Protium app.
 
 **CrossOver via NotProton** credits NotProtonNot and contributors for the game launcher and runtime integration. SMM checks the latest stable release at startup, on **Check for Updates** and when preparing a CrossOver import. **Download Updates** applies compatible component updates to existing CrossOver choices. **Prepare Components** also works before importing a build. The box shows the component version prepared or in use alongside the latest upstream version.
 
 If an upstream release changes the required native bridge, supported Wine patches or the game launch interface, SMM tries earlier compatible releases and identifies the version it kept. A previously verified selection can be reused offline. SMM updates its private launcher and support files. Steam’s SMM settings panel and supported CodeWeavers build definitions are delivered with SMM releases. [NotProton project](https://github.com/NotProtonNot/NotProton)
 
+**Bridgeplay WineCX** requires macOS 26 or later, Apple Silicon and Rosetta 2. Quit Steam, choose **Runtimes → Bridgeplay → Manage WineCX…** and stage an engine. The first stage downloads about 461 MB for WineCX plus renderer and Valve files. SMM prepares the free engines pinned by Bridgeplay 0.7.73. The Compatibility panel offers graphics backend, Metal HUD and Retina settings. Disabling an engine parks it for offline reuse. Disabling the last engine removes its Steam choices. [Bridgeplay project](https://github.com/raymondchins/Bridgeplay)
+
 ## Prefix management and recovery
 
-**Prefixes → Game State → Copy Switch Report** shows which build last ran for a game. Managed Hadron uses `steamapps/compatdata/<appID>/smm-hadron/pfx` in the game’s Steam library. CrossOver uses Default. Use **Prefixes** to reveal either location or back it up with the game and Steam closed.
+**Prefixes → Game State → Copy Switch Report** shows which build last ran for a game. Managed Hadron uses `steamapps/compatdata/<appID>/smm-hadron/pfx` in the game’s Steam library. Bridgeplay uses `smm-bridgeplay/pfx` in the same game directory. CrossOver uses Default. Use **Prefixes** to reveal these locations or back it up with the game and Steam closed.
 
 For HoloCure (2420510), **Share HoloCure Save with Hadron…** backs up the current folders and lets both tools use the Default save. **Stop Sharing HoloCure Save…** leaves independent copies of the latest progress. For a CrossOver FEX translator failure, **Repair CrossOver FEX…** can restore matching registry settings from the local template. **Archive Default & Start Fresh** retains the old prefix and its local saves. The managed FEX runner checks the known affected selectors before launch.
 
@@ -33,4 +36,4 @@ For HoloCure (2420510), **Share HoloCure Save with Hadron…** backs up the curr
 
 ## Releases and source
 
-Each release includes a [Mac acceptance checklist](releases/v0.1.0-alpha.11.md). [Feature research and test history](https://github.com/Destorino5/steam-mac-manager/tree/feature/research-notproton-hadron/research) are retained on their own branch. SMM’s bundled compatibility component is adapted from the open-source NotProton integration. Its corresponding source and notices ship inside the app. [Component credits and build instructions](Provider/NOTICE.md)
+Each release includes a [Mac acceptance checklist](releases/v0.1.0-alpha.12.md). [Feature research and test history](https://github.com/Destorino5/steam-mac-manager/tree/feature/research-notproton-hadron/research) are retained on their own branch. SMM’s bundled compatibility component is adapted from the open-source NotProton integration. Its corresponding source and notices ship inside the app. [Component credits and build instructions](Provider/NOTICE.md)

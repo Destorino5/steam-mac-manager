@@ -90,7 +90,7 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     }
     func checkPanelInventory(_ entries: [SteamChoice]) throws {
         var args = [tools.deletingLastPathComponent().appendingPathComponent("steam-tools.tsv").path, tools.path]
-        for entry in entries where entry.engine != .hadron {
+        for entry in entries where entry.engine.isCrossOver {
             guard let build = entry.panelBuild else { throw ManagerError("Missing panel metadata") }
             args += [entry.id, build, entry.engine == .fex ? "aarch64" : "x86_64", try entry.crossOverTarget(in: support).source]
         }
@@ -118,6 +118,60 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     try cross("fex-preview-" + fx, fx, "fex")
     try cross("rosetta-preview-" + fx, fx, "rosetta")
     try cross("rosetta-stable-" + stable, stable, "rosetta")
+    let bpStore = BridgeplayBuild.store(in: support)
+    let bpScript = """
+        #!/bin/sh
+        if [ "$1" = getcompatpath ]; then printf '%s\\n' "$STEAM_COMPAT_DATA_PATH"; exit 0; fi
+        printf '%s\\n' "$(basename "$SMM_BRIDGEPLAY_SUPPORT")" "$NOTPROTON_BACKEND" "$MTL_HUD_ENABLED" "$NOTPROTON_RETINA" "$@" > "$STEAM_COMPAT_DATA_PATH/result"
+        """
+    for build in BridgeplayBuild.allCases {
+        let dir = build.folder(in: bpStore)
+        try write(build.receipt, dir.appendingPathComponent("smm-build"))
+        try write("", dir.appendingPathComponent("use.lock"))
+        try write("engine", build.runner(in: dir).appendingPathComponent("lib/wine/x86_64-unix/wine"), exec: true)
+        try write("bridge", dir.appendingPathComponent("bridge/steam.exe"))
+        try write(bpScript, dir.appendingPathComponent("tool/run"), exec: true)
+    }
+    _ = try registration.sync {}
+    let bp = "smm-proton-bridgeplay-", managed = gameB.appendingPathComponent("smm-bridgeplay")
+    try check(try registration.desired().filter { $0.engine == .bridgeplay }.count == 3, "two WineCX pins and Latest")
+    let options = ["waitforexitandrun", "game with spaces.exe", "SMM_BRIDGEPLAY_BACKEND=dxvk", "two words", "SMM_BRIDGEPLAY_RETINA=1", "SMM_BRIDGEPLAY_HUD=1", "SMM_HADRON_HUD=1"]
+    for (id, version) in [("11.15", "11.15"), ("11.17", "11.17"), ("latest", "11.17")] {
+        try check(try launch(bp + id, gameB, ["getcompatpath"]).1 == managed.path + "\n", "Steam queries the Bridgeplay save location")
+        try check(try launch(bp + id, gameB, options).0 == 0, "Bridgeplay registered launch")
+        let result = try String(contentsOf: managed.appendingPathComponent("result"), encoding: .utf8)
+        try check(result == ["winecx-" + version, "dxvk", "1", "1", options[0], options[1], "two words", ""].joined(separator: "\n"), "Bridgeplay selection, graphics settings and argument boundaries")
+    }
+    let cxID = "smm-proton-cx-rosetta-stable-latest"
+    try check(try launch(cxID, gameB, options).0 == 29, "switch back to CrossOver")
+    let crossArgs = try String(contentsOf: gameB.appendingPathComponent("selected-cross"), encoding: .utf8)
+    try check(!crossArgs.contains("SMM_BRIDGEPLAY_") && crossArgs.contains("two words"), "Bridgeplay options stay out of CrossOver")
+    try write("checkpoint", managed.appendingPathComponent("pfx/checkpoint"))
+    let allPrefixes = GamePrefix.list(in: gameB.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent())
+    guard let bpPrefix = allPrefixes.first(where: { $0.appID == gameB.lastPathComponent && $0.label == "Bridgeplay (managed)" }) else { throw ManagerError("Missing Bridgeplay prefix") }
+    let backup = try bpPrefix.backup(to: bpStore)
+    try check(try String(contentsOf: backup.appendingPathComponent("checkpoint"), encoding: .utf8) == "checkpoint", "independent Bridgeplay backup")
+    try bpPrefix.archiveBridgeplay()
+    let bpLibrary = gameB.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    guard let archived = GamePrefix.list(in: bpLibrary).first(where: { $0.isBridgeplayArchive }) else { throw ManagerError("Missing Bridgeplay archive") }
+    try write("new data", managed.appendingPathComponent("pfx/new"))
+    try check(rejects { try archived.restoreBridgeplay() }, "existing Bridgeplay prefix kept on restore")
+    try files.removeItem(at: managed)
+    try archived.restoreBridgeplay()
+    try check(try String(contentsOf: managed.appendingPathComponent("pfx/checkpoint"), encoding: .utf8) == "checkpoint", "archived Bridgeplay save restored")
+    for build in BridgeplayBuild.allCases {
+        let archive = build.folder(in: bpStore, archived: true)
+        try files.createDirectory(at: archive.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try files.moveItem(at: build.folder(in: bpStore), to: archive)
+        _ = try registration.sync {}
+        try check(!files.fileExists(atPath: tools.appendingPathComponent(bp + build.rawValue).path), "disabled pin removed")
+        if build == .current {
+            try check(try launch(bp + "latest", gameB, options).0 == 0, "Latest rolls back offline")
+            try check(try String(contentsOf: managed.appendingPathComponent("result"), encoding: .utf8).hasPrefix("winecx-11.15\n"), "Latest now uses 11.15")
+        }
+    }
+    try check(!files.fileExists(atPath: tools.appendingPathComponent(bp + "latest").path) && files.fileExists(atPath: managed.appendingPathComponent("pfx/checkpoint").path), "disabled last engine retains game data")
+    print("PASS registered Bridgeplay pins, Latest, settings, isolated prefixes, backup, rollback and clean removal")
     let third = try stageNewHadron()
     try hadron(latest, gameB, third)
     try registration.afterHadronStage()

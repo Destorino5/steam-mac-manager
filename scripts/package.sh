@@ -18,6 +18,12 @@ if [ "${SMM_IMPORTER_SOURCES_READY:-0}" = 1 ]; then
 else
     sh scripts/build-crossover-importer.sh "$app/Contents/Helpers/CrossOverImporter"
 fi
+if [ "${SMM_BRIDGEPLAY_SOURCES_READY:-0}" = 1 ]; then
+    sh scripts/build-bridgeplay-helper.sh "$app/Contents/Helpers/BridgeplaySetup" --prepared
+else
+    sh scripts/build-bridgeplay-helper.sh "$app/Contents/Helpers/BridgeplaySetup"
+fi
+tar -czf "$app/Contents/Resources/BridgeplaySetup-source.tar.gz" -C .build/bridgeplay-source selected build-bridgeplay-helper.sh LICENSE NOTICE
 tar -czf "$app/Contents/Resources/CrossOverImporter-source.tar.gz" -C .build/crossover-import-source selected build-crossover-importer.sh original/LICENSE original/NOTICE
 test -s .build/steam-provider/source.tar.gz
 cp -R .build/steam-provider "$app/Contents/Resources/adapter/steam-provider"

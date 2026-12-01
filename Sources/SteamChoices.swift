@@ -3,9 +3,10 @@ import Darwin
 import Foundation
 
 enum SteamEngine: String, Codable {
-    case hadron, fex, rosetta
+    case hadron, fex, rosetta, bridgeplay
+    var isCrossOver: Bool { self == .fex || self == .rosetta }
     var label: String {
-        switch self { case .hadron: return "Hadron"; case .fex: return "FEX"; case .rosetta: return "Rosetta" }
+        switch self { case .hadron: return "Hadron"; case .fex: return "FEX"; case .rosetta: return "Rosetta"; case .bridgeplay: return "Bridgeplay WineCX" }
     }
 }
 
@@ -28,7 +29,7 @@ struct CrossOverRelease {
               fields[0].range(of: #"^notproton[A-Za-z0-9._-]*\z"#, options: .regularExpression) != nil,
               fields[1].utf8.count <= 63,
               fields[1].range(of: #"^[0-9]+(?:\.[0-9]+)+(?:-fex)?\z"#, options: .regularExpression) != nil,
-              let flavor = SteamEngine(rawValue: fields[2]), flavor != .hadron else { return nil }
+              let flavor = SteamEngine(rawValue: fields[2]), flavor.isCrossOver else { return nil }
         let name = fields[3] as NSString
         func groups(_ pattern: NSRegularExpression) -> [String]? {
             guard let found = pattern.firstMatch(in: fields[3], range: NSRange(location: 0, length: name.length)) else { return nil }
@@ -103,7 +104,7 @@ struct SteamChoice: Codable, Equatable, Identifiable {
     let panelBuild: String?
 
     var id: String {
-        let family = engine == .hadron ? "hadron" : "cx-" + engine.rawValue + (preview ? "-preview" : "-stable")
+        let family = engine.isCrossOver ? "cx-" + engine.rawValue + (preview ? "-preview" : "-stable") : engine.rawValue
         let prefix = "smm-proton-" + family + "-"
         let suffix = pin ?? "latest"
         if prefix.utf8.count + suffix.utf8.count < 64 { return prefix + suffix }
@@ -111,7 +112,7 @@ struct SteamChoice: Codable, Equatable, Identifiable {
         return prefix + SHA256.hash(data: Data(suffix.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
     }
     static func ownsName(_ name: String) -> Bool {
-        name.hasPrefix("smm-proton-hadron-") || name.hasPrefix("smm-proton-cx-")
+        name.hasPrefix("smm-proton-hadron-") || name.hasPrefix("smm-proton-cx-") || name.hasPrefix("smm-proton-bridgeplay-")
     }
 
     static func hadron(_ builds: [HadronBuild]) -> [Self] {
@@ -122,6 +123,12 @@ struct SteamChoice: Codable, Equatable, Identifiable {
         }
         result.append(Self(engine: .hadron, preview: false, pin: nil, title: "SMM Hadron Latest", panelBuild: nil))
         return result
+    }
+
+    static func bridgeplay(_ staged: [BridgeplayBuild]) -> [Self] {
+        guard !staged.isEmpty else { return [] }
+        let pins = staged.map { Self(engine: .bridgeplay, preview: false, pin: $0.rawValue, title: "SMM Bridgeplay WineCX " + $0.rawValue, panelBuild: nil) }
+        return pins + [Self(engine: .bridgeplay, preview: false, pin: nil, title: "SMM Bridgeplay WineCX Latest", panelBuild: nil)]
     }
 
     static func crossOver(_ ready: [CrossOverRelease]) -> [Self] {
