@@ -118,7 +118,9 @@ with tempfile.TemporaryDirectory(prefix="smm protium ") as directory:
         assert proc.returncode == code, (words, proc.returncode, proc.stdout, proc.stderr)
         return proc.stdout
 
-    assert launch("latest", ["getcompatpath"]).strip() == str(managed)
+    reported = launch("latest", ["getcompatpath"]).strip()
+    # Foundation and pathlib spell macOS /var and /private/var aliases differently.
+    assert Path(reported).is_absolute() and Path(reported).resolve() == managed.resolve(), (reported, str(managed))
     launch("latest", ["getnativepath"])
     assert not managed.exists() and not trace.exists()
     launch("latest", ["waitforexitandrun", str(game)], code=1, SteamAppId="111")
@@ -129,7 +131,8 @@ with tempfile.TemporaryDirectory(prefix="smm protium ") as directory:
     assert [item["argv"] for item in first] == [["wineboot", "-u"], [r"c:\windows\system32\steam.exe", "Z:" + str(game).replace("/", "\\"), *args]], first
     assert (managed / "smm-protium-build").read_text().strip() == "0.7.0"
     assert first[-1]["progress"] == "50 coins" and first[-1]["hud"] == "1" and first[-1]["version"] == "0.7.0"
-    assert all(e["prefix"] == str(managed / "pfx") and e["settings"] == str(managed / "steamplay") for e in first)
+    assert all(Path(e["prefix"]).resolve() == (managed / "pfx").resolve()
+               and Path(e["settings"]).resolve() == (managed / "steamplay").resolve() for e in first), first
     launch("0.6.2", ["run", str(game), "SMM_PROTIUM_RETINA=off", "SMM_PROTIUM_NOFSYNC=1", *args], code=37)
     e = json.loads(trace.read_text().splitlines()[-1])
     assert e["version"] == "0.6.2" and e["hud"] is None and e["retina"] == "0" and e["fsync"] == "0" and e["progress"] == "51 coins"
