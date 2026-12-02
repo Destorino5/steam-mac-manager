@@ -1,0 +1,713 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+func appURL(_ name: String) -> URL {
+    let local = files.homeDirectoryForCurrentUser.appendingPathComponent("Applications/\(name).app")
+    let system = URL(fileURLWithPath: "/Applications/\(name).app")
+    return files.fileExists(atPath: system.path) || !files.fileExists(atPath: local.path) ? system : local
+}
+
+func installedVersion(_ engine: Engine) -> String? {
+    plist(appURL(engine.rawValue).appendingPathComponent("Contents/Info.plist"))["CFBundleShortVersionString"] as? String
+}
+
+private func requireSteamClosed() throws {
+    if !NSRunningApplication.runningApplications(withBundleIdentifier: "com.valvesoftware.steam").isEmpty {
+        throw ManagerError("Quit Steam with ⌘Q, then try again.")
+    }
+}
+
+@MainActor
+final class Manager: ObservableObject {
+    @Published var automaticSaves = true
+    @Published var saveToolsNeedSync = false
+    @Published var choicesEnabled = false
+    @Published var host = SteamHost.absent
+    @Published var checkingReleases = false
+    @Published var busy: String?
+    @Published var message: String?
+    @Published var releases: [Engine: Release] = [:]
+    @Published var catalogErrors: [Engine: String] = [:]
+    @Published var prefixes: [GamePrefix] = []
+    @Published var protiumReleases = [Release]()
+    @Published var protiumBuilds = [String]()
+    @Published var hadronReleases: [Release] = []
+    @Published var hadronBuilds: [HadronBuild] = []
+    @Published var bridgeplayBuilds = [BridgeplayBuild]()
+    @Published var archivedBridgeplayBuilds = [BridgeplayBuild]()
+    @Published var crossOverChoices = [String]()
+    @Published var crossOverError: String?
+    @Published var selectedComponents: NotProtonComponents?
+    @Published var hasImportedCrossOver = false
+    @Published var componentNote = UserDefaults.standard.string(forKey: "NotProton component update") {
+        didSet { UserDefaults.standard.set(componentNote, forKey: "NotProton component update") }
+    }
+    @Published var hadronStateError: String?
+
+    let support = files.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
+    var integration: Integration {
+        Integration(support: support, resources: Bundle.main.resourceURL!.appendingPathComponent("adapter"),
+                    steamApp: appURL("Steam"), notProtonApp: appURL("NotProton"), hadronApp: appURL("Hadron"))
+    }
+    var packages: URL { support.appendingPathComponent("Steam Mac Manager/Downloads") }
+
+    var steamChoices: SteamChoiceRegistration {
+        SteamChoiceRegistration(config: integration, binary: Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/FEXRunner"))
+    }
+
+    func syncSteamChoices(remove: Bool = false, setup: Bool = false) {
+        let registration = steamChoices
+        let restoringLauncher = host == .manager
+        activity(remove ? "Removing per-game Steam tools…" : "Syncing per-game Steam tools…") {
+            let count = try await Task.detached { try registration.sync(remove: remove, installProvider: setup, requireSteamQuit: requireSteamClosed) }.value
+            if remove { return restoringLauncher ? "Your previous Steam setup has been restored." : "Removed the remaining SMM registrations and restored any saved stock tool declarations." }
+            return "Synced \(count) compatibility choices. Open Steam and choose one under the game’s Properties → Compatibility."
+        }
+    }
+
+    func refresh() {
+        let config = integration
+        automaticSaves = LocalGameSaves.automatic(in: support)
+        choicesEnabled = steamChoices.enabled
+        host = config.host
+        saveToolsNeedSync = choicesEnabled && host == .manager && !files.fileExists(atPath: SaveLocations.registrationMarker(support).path)
+        let versions = HadronVersions(config: config)
+        do {
+            hadronBuilds = try versions.staged()
+            hadronStateError = nil
+        } catch {
+            hadronBuilds = []
+            hadronStateError = error.localizedDescription
+        }
+        do {
+            crossOverChoices = SteamChoice.crossOver(try CrossOverRelease.available(in: support)).filter { $0.pin != nil }.map(\.title)
+            crossOverError = nil
+        } catch { crossOverChoices = []; crossOverError = error.localizedDescription }
+        protiumBuilds = ProtiumVersions(support: support).staged()
+        bridgeplayBuilds = BridgeplayBuild.staged(in: support)
+        archivedBridgeplayBuilds = BridgeplayBuild.allCases.filter { $0.ready(in: $0.folder(in: BridgeplayBuild.store(in: support), archived: true)) }
+        selectedComponents = NotProtonComponents.selected(in: support)
+        let receipts = support.appendingPathComponent("Steam Mac Manager/CrossOver Imports/Builds")
+        hasImportedCrossOver = (try? files.contentsOfDirectory(atPath: receipts.path).contains { $0.hasSuffix(".tsv") }) == true
+        prefixes = GamePrefix.libraries(in: support.appendingPathComponent("Steam")).flatMap { GamePrefix.list(in: $0) }
+    }
+
+    func activity(_ label: String, operation: @escaping () async throws -> String?) {
+        guard busy == nil else { return }
+        busy = label
+        Task {
+            do { message = try await operation() }
+            catch { message = error.localizedDescription }
+            busy = nil
+            refresh()
+        }
+    }
+
+    func checkReleases() {
+        guard !checkingReleases else { return }
+        checkingReleases = true
+        Task {
+            defer { self.checkingReleases = false }
+            await withTaskGroup(of: (Engine, Release?, String?).self) { group in
+                for engine in Engine.allCases {
+                    group.addTask {
+                        do {
+                            let release = try await Release.latest(engine)
+                            if engine != .notProton { _ = try release.package(for: engine) }
+                            return (engine, release, nil)
+                        } catch { return (engine, nil, error.localizedDescription) }
+                    }
+                }
+                for await (engine, release, failure) in group {
+                    self.releases[engine] = release
+                    self.catalogErrors[engine] = failure
+                }
+            }
+            do { self.hadronReleases = try await Release.stageableReleases(.hadron) }
+            catch {
+                if self.hadronReleases.isEmpty, let current = self.releases[.hadron] { self.hadronReleases = [current] }
+                self.catalogErrors[.hadron] = error.localizedDescription
+            }
+            do { self.protiumReleases = try await Release.stageableReleases(.protium) }
+            catch {
+                if self.protiumReleases.isEmpty, let current = self.releases[.protium] { self.protiumReleases = [current] }
+                self.catalogErrors[.protium] = error.localizedDescription
+            }
+        }
+    }
+
+    func updateAvailable(_ engine: Engine) -> Bool {
+        if engine == .notProton {
+            guard #available(macOS 15, *), selectedComponents != nil || hasImportedCrossOver, let latest = releases[engine] else { return false }
+            let active = selectedComponents ?? .baseline
+            return latest.version.compare(active.version, options: .numeric) == .orderedDescending
+        }
+        let selected = engine == .hadron ? hadronBuilds.first?.version : (engine == .protium ? protiumBuilds.first : nil)
+        guard let latest = releases[engine], let current = selected ?? installedVersion(engine) else { return false }
+        return latest.version.compare(current, options: .numeric) == .orderedDescending
+    }
+
+    private var componentHelper: String { Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/CrossOverImporter").path }
+
+    private func prepareComponents() async throws -> String {
+        guard #available(macOS 15, *) else { throw ManagerError("CrossOver components require macOS 15 or later.") }
+        let base = support, root = packages, local = appURL("NotProton"), helper = componentHelper, known = releases[.notProton]
+        let check = try await Task.detached {
+            try await NotProtonUpdates.prepare(in: base, downloads: root, local: local, helper: helper, lastSeen: known)
+        }.value
+        if let latest = check.latest { releases[.notProton] = latest }
+        catalogErrors[.notProton] = check.lookupError
+        let prepared = check.selection
+        componentNote = prepared.note
+        selectedComponents = prepared.release
+        return "Verified NotProton components \(prepared.release.version) are ready for CrossOver." +
+            (prepared.note.map { "\n" + $0 } ?? "")
+    }
+
+    func prepareCrossOverComponents() {
+        activity("Checking and preparing NotProton components…") { try await self.prepareComponents() }
+    }
+
+    func download(_ engines: [Engine], upstreamApp: Bool = false) {
+        let selected = engines.compactMap { e in releases[e].map { (e, $0) } }
+        let root = packages, versions = HadronVersions(config: integration), choices = steamChoices
+        activity("Downloading and verifying packages…") {
+            var completed = [URL](), failures = [String]()
+            var notices = [String]()
+            for (engine, release) in selected {
+                do {
+                    if engine == .notProton && !upstreamApp {
+                        notices.append(try await self.prepareComponents())
+                        continue
+                    }
+                    if engine == .protium {
+                        notices.append(try await self.prepareProtium(release))
+                        continue
+                    }
+                    let package = try await release.download(engine, into: root)
+                    if engine == .hadron {
+                        let build = try await Task.detached { try versions.stageImage(package, release: release, repairWhenIdle: requireSteamClosed) }.value
+                        try await Task.detached { try choices.afterHadronStage() }.value
+                        notices.append(choices.enabled ? "Staged Hadron \(build.label). Open the game’s Compatibility dropdown after restarting Steam." : "Staged Hadron \(build.label).")
+                    } else { completed.append(package) }
+                } catch { failures.append("\(engine.rawValue) — \(error.localizedDescription)") }
+            }
+            if !completed.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(completed) }
+            return (notices + failures).isEmpty ? nil : (notices + failures).joined(separator: "\n")
+        }
+    }
+
+    func importCrossOver(chooseApp: Bool) {
+        guard #available(macOS 15, *) else { message = "CrossOver import requires macOS 15 or later."; return }
+        do { try requireSteamClosed() } catch { message = error.localizedDescription; return }
+        var application: URL?
+        if chooseApp {
+            let panel = NSOpenPanel()
+            panel.title = "Choose an activated CrossOver or CrossOver Preview app"
+            panel.prompt = "Import"
+            panel.allowedContentTypes = [.applicationBundle]
+            panel.directoryURL = URL(fileURLWithPath: "/Applications")
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            application = url
+        }
+        let helper = componentHelper, chosen = application, registration = steamChoices
+        activity("Verifying CrossOver and preparing its Steam choices…") {
+            try await Task.detached { try runProcess(helper, chosen.map { ["check-app", $0.path] } ?? ["check-existing"]) }.value
+            _ = try await self.prepareComponents()
+            try await Task.detached {
+                try requireSteamClosed()
+                try runProcess(helper, chosen.map { ["import", $0.path] } ?? ["adopt"])
+            }.value
+            do {
+                let synced = try await Task.detached { try registration.afterCrossOverImport(requireSteamQuit: requireSteamClosed) }.value
+                return synced ? "CrossOver is ready. Reopen Steam to select its compatibility tools." :
+                    "CrossOver is ready. Choose Status → Set Up Steam to publish your SMM Hadron and CrossOver tools together."
+            } catch {
+                return "CrossOver was imported. Quit Steam and sync in Status to publish its choices. " + error.localizedDescription
+            }
+        }
+    }
+
+    func changeBridgeplay(_ build: BridgeplayBuild, disable: Bool = false) {
+        guard #available(macOS 26, *) else { message = "Bridgeplay WineCX requires macOS 26 or later and Rosetta 2."; return }
+        do { try requireSteamClosed() } catch { message = error.localizedDescription; return }
+        let root = BridgeplayBuild.store(in: support), downloads = packages, registration = steamChoices
+        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/BridgeplaySetup").path
+        let cached = archivedBridgeplayBuilds.contains(build)
+        activity(disable ? "Disabling WineCX " + build.rawValue + "…" : "Preparing Bridgeplay WineCX " + build.rawValue + "…") {
+            try await Task.detached {
+                let command: [String]
+                if disable { command = ["disable", root.path, build.rawValue] }
+                else if cached { command = ["enable", root.path, build.rawValue] }
+                else if build.ready(in: build.folder(in: root)) { command = ["verify", root.path, build.rawValue] }
+                else {
+                    let archive = try await Release.bridgeplayRuntime.download(.bridgeplay, into: downloads, bridgeplayZIP: true)
+                    command = ["stage", root.path, build.rawValue, archive.path]
+                }
+                try requireSteamClosed()
+                try runProcess(helper, command)
+            }.value
+            let result = disable ? "WineCX " + build.rawValue + " is disabled. Its engine is available offline and its game prefixes were kept." :
+                "Bridgeplay WineCX " + build.rawValue + " is ready."
+            guard registration.enabled, registration.config.host == .manager else {
+                return result + (disable ? "" : " Choose Status → Set Up Steam, then open the game’s Compatibility page.")
+            }
+            do {
+                _ = try await Task.detached { try registration.sync(installProvider: true, requireSteamQuit: requireSteamClosed) }.value
+                return result + " Reopen Steam to see the updated choices."
+            } catch { return result + " Quit Steam and choose Status → Sync Steam Compatibility Tools. " + error.localizedDescription }
+        }
+    }
+
+    private func prepareProtium(_ release: Release) async throws -> String {
+        guard #available(macOS 27, *) else { throw ManagerError("Protium requires macOS 27 or later.") }
+        let versions = ProtiumVersions(support: support), choices = steamChoices
+        let image = try await release.download(.protium, into: packages)
+        try await Task.detached { try versions.stage(image, release: release) }.value
+        if choices.enabled {
+            do { _ = try await Task.detached { try choices.sync(installProvider: true, requireSteamQuit: requireSteamClosed) }.value }
+            catch { return "Protium " + release.version + " is staged. Quit Steam and choose Sync Steam Compatibility Tools in Status. " + error.localizedDescription }
+            return "Protium " + release.version + " is ready in Steam."
+        }
+        return "Protium " + release.version + " is staged. Choose Set Up Steam in Status."
+    }
+
+    func stageProtium(_ release: Release) {
+        activity("Preparing Protium " + release.version + " and its Steam client files…") { try await self.prepareProtium(release) }
+    }
+
+    func stageHadron(_ release: Release) {
+        let versions = HadronVersions(config: integration), root = packages, choices = steamChoices
+        activity("Staging Hadron \(release.version)…") {
+            let image = try await release.download(.hadron, into: root)
+            let build = try await Task.detached { try versions.stageImage(image, release: release, repairWhenIdle: requireSteamClosed) }.value
+            do { try await Task.detached { try choices.afterHadronStage() }.value }
+            catch { return "Hadron \(build.label) is staged. Sync Steam Compatibility Tools to publish its entry. " + error.localizedDescription }
+            return choices.enabled ? "Staged Hadron \(build.label). Restart Steam to see its pinned choice." : "Staged Hadron \(build.label). Choose Set Up Steam on Status to select it per game."
+        }
+    }
+
+    func requireSteamQuit() throws { try requireSteamClosed() }
+
+    func changeManagedPrefix(_ prefix: GamePrefix) {
+        let tool = prefix.family.title
+        let sharing = LocalGameSaves(game: prefix.state, support: support)
+        activity(prefix.isManagedArchive ? "Restoring the " + tool + " prefix…" : "Archiving the " + tool + " prefix…") {
+            try requireSteamClosed()
+            try await Task.detached { try prefix.changeManagedArchive(using: sharing) }.value
+            return prefix.isManagedArchive ? tool + " will use the restored prefix on its next launch." :
+                "The previous prefix is available under Archived " + tool + ". The next launch creates a fresh prefix."
+        }
+    }
+
+    func backup(_ prefix: GamePrefix) {
+        let picker = NSOpenPanel()
+        picker.canChooseFiles = false
+        picker.canChooseDirectories = true
+        picker.canCreateDirectories = true
+        picker.prompt = "Back Up Here"
+        guard picker.runModal() == .OK, let folder = picker.url else { return }
+        let sharing = LocalGameSaves(game: prefix.state, support: support)
+        activity("Backing up app \(prefix.appID)…") {
+            try self.requireSteamQuit()
+            let copy = try await Task.detached { try sharing.locked { try prefix.backup(to: folder) } }.value
+            NSWorkspace.shared.activateFileViewerSelecting([copy])
+            return nil
+        }
+    }
+
+    func copySwitchReport(_ prefix: GamePrefix) {
+        let check = FEXCheck(game: prefix.state, support: support)
+        activity("Checking game prefixes…") {
+            let report = await Task.detached { check.report(archive: prefix.family == .crossover && prefix.archivePhase == .archived ? prefix.url : nil) }.value
+            NSPasteboard.general.clearContents()
+            guard NSPasteboard.general.setString(report, forType: .string) else { throw ManagerError("Could not copy the switch report.") }
+            return "Switch report copied. It includes launch outcomes, translator settings and available local save details."
+        }
+    }
+
+    func upgradeSaveToolsIfReady() {
+        guard saveToolsNeedSync, busy == nil, (try? requireSteamQuit()) != nil else { return }
+        syncSteamChoices(setup: true)
+    }
+
+    func setAutomaticSaves(_ enabled: Bool) {
+        do {
+            try LocalGameSaves.setAutomatic(enabled, in: support)
+            automaticSaves = enabled
+        } catch { message = error.localizedDescription }
+    }
+
+    func addSaveFolder(_ prefix: GamePrefix) {
+        guard let family = prefix.saveFamily else { return }
+        do { try requireSteamQuit() } catch { message = error.localizedDescription; return }
+        let picker = NSOpenPanel()
+        picker.canChooseFiles = false
+        picker.canChooseDirectories = true
+        picker.allowsMultipleSelection = false
+        picker.title = "Choose this game's Windows save folder"
+        picker.directoryURL = (try? SaveLocations.profile(family, game: prefix.state)) ?? prefix.url
+        guard picker.runModal() == .OK, let folder = picker.url else { return }
+        do {
+            try LocalGameSaves(game: prefix.state, support: support).addFolder(folder, family: family)
+            message = "Added this folder to the game's local save locations."
+            refresh()
+        } catch { message = error.localizedDescription }
+    }
+
+    enum Recovery: String {
+        case archive = "Archive & Start Fresh", restore = "Restore Archive"
+        case finish = "Finish Interrupted Operation", fex = "Repair CrossOver FEX"
+        case share = "Share From This Tool", unshare = "Stop Sharing"
+        var detail: String {
+            switch self {
+            case .share: return "Use this tool’s local checkpoint for CrossOver, Hadron, Bridgeplay and Protium. SMM keeps a backup of differing independent saves before replacing them. Quit Steam and the game first."
+            case .unshare: return "Each initialized tool receives a physical copy of the current checkpoint. Future progress stays with that tool. This game stays opted out until you enable sharing again."
+            case .archive: return "The app moves this game’s Crossover prefix and NotProton records, including its launch log, into a dated archive. CrossOver creates a fresh prefix on its next launch. Local-only saves stay in the archive. Wait for Steam Cloud to finish, then quit Steam."
+            case .restore: return "The app returns this archive's prefix, local saves and NotProton records to Crossover. If a new Crossover prefix already exists, archive it first."
+            case .finish: return "The app completes the moves recorded for this game. Quit Steam before continuing."
+            case .fex: return "The app checks the translator settings against this build’s local CrossOver template. If it recognises the mismatched translator settings, it backs up system.reg and corrects the affected settings. A build that requires a missing DLL can use its own verified copy."
+            }
+        }
+    }
+
+    func recover(_ prefix: GamePrefix, using action: Recovery) {
+        do { try requireSteamQuit() } catch { message = error.localizedDescription; return }
+        let alert = NSAlert()
+        alert.messageText = "\(action.rawValue) for app \(prefix.appID)?"
+        alert.informativeText = action.detail
+        alert.addButton(withTitle: action.rawValue); alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let check = FEXCheck(game: prefix.state, support: support)
+        activity("Updating app \(prefix.appID)…") {
+            try self.requireSteamQuit()
+            return try await Task.detached {
+                switch action {
+                case .share, .unshare:
+                    guard let family = prefix.saveFamily else { throw ManagerError("Select a live game prefix.") }
+                    let sharing = LocalGameSaves(game: prefix.state, support: check.support)
+                    try sharing.setSharing(from: family, enabled: action == .share)
+                    return action == .share ? "All managed tools can now use the checkpoint from " + family.title + "." :
+                        "Sharing is stopped for this game. Its initialized tools have independent saves."
+                case .archive:
+                    let archive = try LocalGameSaves(game: prefix.state, support: check.support).locked { try prefix.state.startFresh() }
+                    return "The Crossover prefix is archived in \(archive.lastPathComponent). Reopen Steam and select the same CrossOver variant."
+                case .restore, .finish:
+                    try LocalGameSaves(game: prefix.state, support: check.support).locked { try prefix.state.resumeOrRestore(prefix.url) }
+                    return "Prefix operation complete."
+                case .fex:
+                    switch try check.repair() {
+                    case .settings(let backup): return "CrossOver FEX translator settings repaired. Original registry saved at \(backup.path)."
+                    case .module: return "The missing module was restored from this CrossOver build."
+                    case .alreadyMatches: return "The translator settings and files already match this CrossOver FEX template."
+                    }
+                }
+            }.value
+        }
+    }
+}
+
+enum Pane: String, CaseIterable, Identifiable {
+    case status = "Status", runtimes = "Runtimes", prefixes = "Prefixes"
+    var id: Self { self }
+    var icon: String {
+        switch self { case .status: return "gauge.with.dots.needle.50percent"; case .runtimes: return "shippingbox"; case .prefixes: return "folder" }
+    }
+}
+
+struct ManagerWindow: View {
+    @State private var managedPrefix: GamePrefix?
+    @State private var historyFor: GamePrefix?
+    @StateObject private var manager = Manager()
+    @State private var removingChoices = false
+    @State private var pane: Pane? = .status
+    @State private var settingUp = false
+
+    var body: some View {
+        NavigationSplitView {
+            List(Pane.allCases, selection: $pane) { page in Label(page.rawValue, systemImage: page.icon).tag(page) }
+                .navigationSplitViewColumnWidth(min: 145, ideal: 165)
+        } detail: {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    switch pane ?? .status {
+                    case .status: status
+                    case .runtimes: catalog
+                    case .prefixes: prefixList
+                    }
+                    if let busy = manager.busy {
+                        HStack { ProgressView().controlSize(.small); Text(busy).foregroundStyle(.secondary) }
+                    }
+                }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .navigationTitle((pane ?? .status).rawValue)
+            .toolbar { Button { manager.refresh() } label: { Label("Refresh local status", systemImage: "arrow.clockwise") } }
+        }
+        .frame(minWidth: 700, minHeight: 430)
+        .onAppear { manager.refresh(); manager.upgradeSaveToolsIfReady(); if manager.releases.isEmpty { manager.checkReleases() } }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in manager.refresh() }
+        .alert("Steam Mac Manager", isPresented: Binding(get: { manager.message != nil }, set: { if !$0 { manager.message = nil } })) {
+            Button("OK") { manager.message = nil }
+        } message: { Text(manager.message ?? "") }
+        .sheet(item: $historyFor) { prefix in
+            PreviousSavesView(sharing: LocalGameSaves(game: prefix.state, support: manager.support))
+        }
+        .confirmationDialog(managedPrefix.map {
+            ($0.isManagedArchive ? "Restore the " : "Archive the ") + $0.family.title + " prefix for app " + $0.appID + "?"
+        } ?? "", isPresented: Binding(get: { managedPrefix != nil }, set: { if !$0 { managedPrefix = nil } }),
+                            presenting: managedPrefix) { prefix in
+            Button(prefix.isManagedArchive ? "Restore Archive" : "Archive & Start Fresh") { manager.changeManagedPrefix(prefix) }
+        } message: { prefix in
+            Text(prefix.isManagedArchive
+                 ? "Quit Steam first. If a fresh prefix exists, archive it first to keep both copies. Restoring returns this tool’s local files. Shared saves follow the game’s sharing setting."
+                 : "Quit the game and Steam first. The archive keeps this tool’s Windows files, local saves and launch records. The next launch creates a fresh prefix and can load shared or Steam Cloud saves.")
+        }
+        .confirmationDialog("Set up Steam Mac Manager for Steam?", isPresented: $settingUp) {
+            Button("Set Up Steam") { manager.syncSteamChoices(setup: true) }
+        } message: { Text("With Steam closed, SMM backs up the current Steam launcher and installs its compatibility integration. Steam will show SMM runtime choices. You can restore the previous launcher here.") }
+        .confirmationDialog(manager.host == .manager ? "Restore the previous Steam setup?" : "Remove the remaining SMM registrations?", isPresented: $removingChoices) {
+            Button(manager.host == .manager ? "Restore Previous Steam Setup" : "Remove SMM Registrations") { manager.syncSteamChoices(remove: true) }
+        } message: { Text(manager.host == .manager
+            ? "This restores the saved Steam launcher and its stock tool declarations. Games using an SMM choice can select another tool in Steam. Runtimes, prefixes and saves stay on disk."
+            : "This removes the private SMM entries and restores available stock tool declarations. Steam is already using a different launcher setup.") }
+    }
+
+    @ViewBuilder private var status: some View {
+        GroupBox("Steam compatibility") {
+            VStack(alignment: .leading, spacing: 10) {
+                LabeledContent("Current integration", value: manager.host.rawValue)
+                Text("Stage Protium, Hadron or Bridgeplay WineCX in Runtimes, then set up Steam. Each game’s Compatibility page offers pinned builds and Latest. Import a licensed CrossOver app in Runtimes to add its FEX and Rosetta choices.")
+                    .foregroundStyle(.secondary)
+                HStack {
+                    if manager.host == .manager {
+                        Button("Sync Steam Compatibility Tools") { manager.syncSteamChoices(setup: true) }
+                            .buttonStyle(.borderedProminent)
+                    } else {
+                        Button("Set Up Steam…") { settingUp = true }.buttonStyle(.borderedProminent)
+                    }
+                    if manager.host == .manager {
+                        Button("Restore Previous Steam Setup…") { removingChoices = true }
+                    } else if manager.choicesEnabled, manager.host != .other, files.fileExists(atPath: manager.steamChoices.tools.path) {
+                        Button("Remove SMM Registrations…") { removingChoices = true }
+                    }
+                }.disabled(manager.busy != nil)
+            }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder private var catalog: some View {
+        HStack {
+            Button(manager.checkingReleases ? "Checking…" : "Check for Updates") { manager.checkReleases() }.disabled(manager.checkingReleases)
+            let updates = Engine.allCases.filter { manager.updateAvailable($0) }
+            Button("Download Updates") { manager.download(updates) }.disabled(updates.isEmpty)
+        }.disabled(manager.busy != nil)
+        ForEach(Engine.allCases) { engine in
+            GroupBox {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(engine == .notProton ? "CrossOver via NotProton" : engine.rawValue).font(.headline)
+                        Text(engine.role).foregroundStyle(.secondary)
+                        let current = installedVersion(engine) ?? "Not installed"
+                        let latest = manager.releases[engine]?.version ?? "Unknown"
+                        if engine == .notProton {
+                            Link("CrossOver integration by NotProtonNot and contributors", destination: URL(string: "https://github.com/NotProtonNot/NotProton")!)
+                                .font(.callout)
+                            let version = manager.selectedComponents?.version ?? (manager.hasImportedCrossOver ? NotProtonComponents.baseline.version : nil)
+                            if let version {
+                                Text((manager.hasImportedCrossOver ? "Components in use  " : "Prepared for import  ") + version).font(.callout)
+                            } else { Text("Components will be prepared on first import.").font(.callout) }
+                            Text("Latest stable NotProton  " + latest).font(.callout)
+                            if let note = manager.componentNote { Text(note).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
+                            ForEach(manager.crossOverChoices, id: \.self) { Text($0).font(.callout) }
+                            if let error = manager.crossOverError { Text(error).foregroundStyle(.secondary) }
+                        } else if engine == .protium {
+                            Link("Protium by Ethan Hurst (0xLeathery) and contributors", destination: URL(string: "https://github.com/0xLeathery/protium")!).font(.callout)
+                            Text("Latest upstream  " + latest).font(.callout)
+                            if files.fileExists(atPath: manager.support.deletingLastPathComponent().appendingPathComponent("LaunchAgents/com.redshot.steamplay.guard.plist").path) {
+                                Text("Standalone Protium’s guard is configured. It can reset Steam’s per-game choices.").font(.callout).foregroundStyle(.secondary)
+                            }
+                            if !manager.protiumBuilds.isEmpty { Text("Staged releases  " + manager.protiumBuilds.joined(separator: ", ")).font(.callout) }
+                        } else if engine == .bridgeplay {
+                            Link("Bridgeplay by raymondchins and contributors", destination: URL(string: "https://github.com/raymondchins/Bridgeplay")!).font(.callout)
+                            Text("Integration  " + BridgeplayBuild.upstream + "     Latest upstream  " + latest).font(.callout)
+                            if manager.bridgeplayBuilds.isEmpty {
+                                Text("WineCX requires macOS 26 or later and Rosetta 2.").font(.callout)
+                            } else { Text("Enabled WineCX  " + manager.bridgeplayBuilds.map(\.rawValue).joined(separator: ", ")).font(.callout) }
+                        } else {
+                            if engine == .hadron {
+                                Link("Hadron by David Andrews (Broyojo) and contributors", destination: URL(string: "https://github.com/Broyojo/hadron")!)
+                                    .font(.callout)
+                            }
+                            Text("Installed app  \(current)     Latest  \(latest)").font(.callout.monospacedDigit())
+                        }
+                        if engine == .hadron {
+                            if !manager.hadronBuilds.isEmpty {
+                                Text("Staged releases  " + manager.hadronBuilds.map(\.version).joined(separator: ", ")).font(.callout)
+                            }
+                            if let error = manager.hadronStateError { Text(error).foregroundStyle(.secondary) }
+                        }
+                        if let error = manager.catalogErrors[engine] { Text(error).foregroundStyle(.secondary) }
+                    }
+                    Spacer()
+                    if engine == .protium {
+                        Menu("Stage Release…") {
+                            ForEach(manager.protiumReleases, id: \.tag_name) { release in
+                                Button("Protium " + release.version) { manager.stageProtium(release) }
+                            }
+                        }.disabled(manager.busy != nil || manager.protiumReleases.isEmpty)
+                    } else if engine == .hadron {
+                        VStack(alignment: .trailing, spacing: 6) {
+                            Menu("Stage Release…") {
+                                ForEach(manager.hadronReleases, id: \.tag_name) { release in
+                                    Button("Hadron " + release.version) { manager.stageHadron(release) }
+                                }
+                            }.disabled(manager.busy != nil || manager.hadronReleases.isEmpty)
+                        }.fixedSize()
+                    } else if engine == .bridgeplay {
+                        VStack(alignment: .trailing, spacing: 6) {
+                            Menu("Manage WineCX…") {
+                                ForEach(BridgeplayBuild.allCases, id: \.self) { build in
+                                    if manager.bridgeplayBuilds.contains(build) {
+                                        Button("Verify WineCX " + build.rawValue) { manager.changeBridgeplay(build) }
+                                        Button("Disable WineCX " + build.rawValue) { manager.changeBridgeplay(build, disable: true) }
+                                    } else {
+                                        Button((manager.archivedBridgeplayBuilds.contains(build) ? "Enable WineCX " : "Stage WineCX ") + build.rawValue) { manager.changeBridgeplay(build) }
+                                    }
+                                }
+                            }
+                            Button("Download Upstream App") { manager.download([.bridgeplay]) }
+                                .font(.caption).buttonStyle(.link).disabled(manager.releases[.bridgeplay] == nil)
+                        }.disabled(manager.busy != nil)
+                    } else if engine == .notProton {
+                        VStack(alignment: .trailing, spacing: 6) {
+                            Button("Add CrossOver App…") { manager.importCrossOver(chooseApp: true) }
+                            Button("Import Existing Builds") { manager.importCrossOver(chooseApp: false) }
+                            Button(manager.updateAvailable(.notProton) ? "Update Components" : (manager.selectedComponents == nil ? "Prepare Components" : "Verify Components")) { manager.prepareCrossOverComponents() }
+                            Button("Download Upstream NotProton App") { manager.download([.notProton], upstreamApp: true) }
+                                .font(.caption).buttonStyle(.link).disabled(manager.releases[.notProton] == nil)
+                        }.disabled(manager.busy != nil)
+                    } else {
+                        Button("Download") { manager.download([engine]) }.disabled(manager.busy != nil || manager.releases[engine] == nil)
+                    }
+                }.padding(6)
+            }
+        }
+    }
+
+    @ViewBuilder private var prefixList: some View {
+        if manager.saveToolsNeedSync {
+            Text("Quit Steam and sync the registered tools to enable local save sharing in this installation.")
+            Button("Sync Steam Compatibility Tools") { manager.syncSteamChoices(setup: true) }.disabled(manager.busy != nil)
+        }
+        Toggle("Share local saves across compatibility tools by default",
+               isOn: Binding(get: { manager.automaticSaves }, set: { manager.setAutomaticSaves($0) }))
+        Text("Supported games carry their checkpoint to the next tool on this Mac. Each game can opt out in Save Sharing.")
+            .font(.callout).foregroundStyle(.secondary)
+        if manager.prefixes.isEmpty { Text("Steam game prefixes appear after a Windows game first runs. Connect any external Steam library, then refresh.").foregroundStyle(.secondary) }
+        ForEach(manager.prefixes) { prefix in
+            GroupBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("App \(prefix.appID) · \(prefix.label)").font(.headline)
+                    if prefix.saveFamily != nil {
+                        let sharing = LocalGameSaves(game: prefix.state, support: manager.support)
+                        let record = (try? sharing.read()) ?? LocalGameSaves.Record()
+                        let mode = record.mode
+                        let covered = (try? sharing.patterns(record).isEmpty) == false
+                        Text(mode == .off ? "Local save sharing stopped" : !covered ? "No catalogued save folder · Choose Add Save Folder in Save Sharing" : mode == .on ? "Local save sharing enabled" :
+                             (manager.automaticSaves ? "Uses global save sharing (on)" : "Uses global save sharing (off)"))
+                            .font(.caption).foregroundStyle(.secondary)
+                        if let problem = sharing.lastError() { Text(problem).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
+                    }
+                    Text(prefix.url.path).lineLimit(2).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    prefixControls(prefix)
+                }.padding(5).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func prefixControls(_ prefix: GamePrefix) -> some View {
+        HStack(spacing: 8) {
+            Button("Reveal") {
+                NSWorkspace.shared.activateFileViewerSelecting([files.fileExists(atPath: prefix.url.path) ? prefix.url : prefix.state.root])
+            }
+            if prefix.isManagedArchive {
+                Button("Restore Archive…") { managedPrefix = prefix }.disabled(manager.busy != nil)
+            } else if let phase = prefix.archivePhase {
+                let action: Manager.Recovery = phase == .archived ? .restore : .finish
+                if phase == .archived {
+                    Button("Copy Switch Report") { manager.copySwitchReport(prefix) }.disabled(manager.busy != nil)
+                }
+                Button(action.rawValue + "…") { manager.recover(prefix, using: action) }.disabled(manager.busy != nil)
+            } else {
+                Button("Back Up…") { manager.backup(prefix) }.disabled(manager.busy != nil || !files.fileExists(atPath: prefix.url.path))
+                Menu("Save Sharing") {
+                    Button("Share From This Tool…") { manager.recover(prefix, using: .share) }
+                    Button("Stop Sharing…") { manager.recover(prefix, using: .unshare) }
+                    Button("Add Save Folder…") { manager.addSaveFolder(prefix) }
+                    Divider()
+                    Button("Reveal Previous Saves") { historyFor = prefix }
+                }.fixedSize().disabled(manager.busy != nil)
+                Menu("Game State") {
+                    Button("Copy Switch Report") { manager.copySwitchReport(prefix) }
+                    switch prefix.family {
+                    case .crossover:
+                        Button("Repair CrossOver FEX…") { manager.recover(prefix, using: .fex) }
+                        Button("Archive & Start Fresh…") { manager.recover(prefix, using: .archive) }
+                    case .hadron, .bridgeplay, .protium:
+                        Button("Archive & Start Fresh…") { managedPrefix = prefix }
+                    }
+                }.fixedSize().disabled(manager.busy != nil)
+            }
+        }.controlSize(.regular)
+    }
+}
+
+private struct PreviousSavesView: View {
+    let sharing: LocalGameSaves
+    @Environment(\.dismiss) private var dismiss
+    @State private var saves: [LocalGameSaves.PreviousSave] = []
+    @State private var loading = true
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Previous Saves · App \(sharing.game.id)").font(.headline)
+            if loading {
+                ProgressView()
+            } else if !saves.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(saves) { save in
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(save.family.title).fontWeight(.medium)
+                                    if let date = save.date { Text(date.formatted(date: .abbreviated, time: .standard)).font(.caption) }
+                                    Text(save.folder.path).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                                }
+                                Spacer()
+                                Button("Open in Finder") {
+                                    if !NSWorkspace.shared.open(save.folder) { problem = "Finder could not open this folder. Reopen Previous Saves to refresh the list." }
+                                }
+                            }
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(height: min(CGFloat(saves.count) * 100, 260))
+            } else if problem == nil {
+                Text("SMM hasn’t found a previous save for this game. It keeps a copy when sharing replaces different progress.")
+            }
+            if let problem { Text(problem).foregroundStyle(.secondary).textSelection(.enabled) }
+            HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }
+        }
+        .padding(20).frame(width: 500, alignment: .leading)
+        .task {
+            do { saves = try await Task.detached { try sharing.previousSaves() }.value }
+            catch { problem = "Could not read previous saves. " + error.localizedDescription }
+            loading = false
+        }
+    }
+}
+
+@main struct SteamMacManager: App {
+    var body: some Scene { Window("Steam Mac Manager", id: "manager") { ManagerWindow() } }
+}

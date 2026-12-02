@@ -1,0 +1,142 @@
+name: Build and test Mac manager
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Broyojo/hadron
+          ref: b2733f9a58915c2c9af6f11147b2000ed1147244
+          path: .build/upstream-hadron
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: Build the standalone provider and corresponding source
+        run: sh scripts/prepare-provider.sh
+      - name: Verify the runner and the released plugin grammar
+        run: |
+          sh tests/test-runner.sh
+          sh tests/test-hadron-switch.sh .build/upstream-hadron
+          sh tests/test-descriptor.sh .build/steam-provider-source
+          sh tests/test-panel.sh .build/steam-provider-source
+      - uses: actions/checkout@v4
+        with:
+          ref: bc53eadff129c1d7e5e8ec8bed5a6ffd500046a1
+          path: .build/alpha7
+          sparse-checkout: Resources/adapter
+          persist-credentials: false
+      - name: Obtain the signed Valve launcher for setup and restore checks
+        run: sh tests/valve-launcher.sh .build/Valve-Steam.app
+      - name: Exercise registration, recovery, package selection and prefixes
+        run: |
+          np=.build/steam-provider-source
+          python3 "$np/dylib/embed_script.py" "$np/dylib/feats/compat_run.sh" .build/compat_run.h RUN_SCRIPT
+          xcrun clang -std=c17 -I"$np" -I"$np/dylib" -I.build tests/steam-tool-inventory.c -o .build/steam-tool-inventory
+          sh scripts/build-fex-runner.sh .build/fex-runner native
+          xcrun clang -Wall -Wextra -Werror -O2 Helpers/HadronEntry.c Helpers/ManagedChild.c -o .build/hadron-entry
+          /usr/bin/codesign --force --sign - .build/hadron-entry
+          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,NotProtonComponents,BridgeplayBuild,ProtiumVersions,Prefixes,DefaultState,HoloCureSaves,SaveLocations,LocalGameSaves,FEXCheck,FEXRegistry,FEXTool,SteamProvider,PrivateCrossOver,SteamMigration,SteamChoices,SteamChoiceRegistration,HadronDiskImage,HadronVersions}.swift tests/{ProviderFixture,LegacyFixture,CoreChecks,NotProtonUpdateChecks,DefaultStateChecks,HoloCureSaveChecks,LocalSaveChecks,HadronVersionChecks,SteamChoiceChecks}.swift -o .build/core-checks
+          .build/core-checks
+      - name: Check registered Protium pins, arguments and save handover
+        run: |
+          for version in 0.6.2 0.7.0; do
+            curl -fsSL --retry 2 "https://codeload.github.com/0xLeathery/protium/tar.gz/refs/tags/v$version" -o "$RUNNER_TEMP/protium-$version.tar.gz"
+            tar -xzf "$RUNNER_TEMP/protium-$version.tar.gz" -C "$RUNNER_TEMP" "protium-$version/macos"
+          done
+          python3 tests/test-protium-runtime.py .build/fex-runner "$RUNNER_TEMP/protium-0.6.2/macos" "$RUNNER_TEMP/protium-0.7.0/macos"
+      - name: Build and verify the Apple Silicon app
+        run: SMM_PROVIDER_BUILT=1 sh scripts/package.sh
+      - name: Verify the offline kit contains both matching helper sources
+        run: |
+          python3 scripts/make-mac-build-kit.py --output-dir "$RUNNER_TEMP/kit"
+          cd "$RUNNER_TEMP/kit"
+          shasum -a 256 -c *.sha256
+          unzip -q ./*.zip
+          cd "SteamMacManager-$(cat "$GITHUB_WORKSPACE/VERSION")-MacBuildKit"
+          SMM_PROVIDER_BUILT=1 SMM_IMPORTER_SOURCES_READY=1 SMM_BRIDGEPLAY_SOURCES_READY=1 sh scripts/package.sh
+      - name: Verify the importer against the official component archive
+        run: sh tests/test-crossover-import.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SteamMacManager-arm64
+          if-no-files-found: error
+          path: dist/*
+  official-images:
+    if: github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, xcode-27]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the standalone provider
+        run: sh scripts/prepare-provider.sh
+      - name: Record the test environment
+        run: sw_vers
+      - name: Read the two official release manifests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p .build
+          for version in 0.4.0 0.4.1; do
+            gh api "repos/Broyojo/hadron/releases/tags/v$version" > ".build/hadron-$version.json"
+          done
+      - name: Stage and switch the official Hadron DMGs
+        run: |
+          sh scripts/build-fex-runner.sh .build/fex-runner native
+          xcrun clang -Wall -Wextra -Werror -O2 Helpers/HadronEntry.c Helpers/ManagedChild.c -o .build/hadron-entry
+          /usr/bin/codesign --force --sign - .build/hadron-entry
+          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,NotProtonComponents,BridgeplayBuild,ProtiumVersions,Prefixes,DefaultState,HoloCureSaves,SaveLocations,LocalGameSaves,FEXCheck,FEXRegistry,FEXTool,SteamProvider,PrivateCrossOver,SteamMigration,SteamChoices,SteamChoiceRegistration,HadronDiskImage,HadronVersions}.swift tests/{ProviderFixture,RealHadronImages,HadronInterruptedStage}.swift -o .build/official-images
+          .build/official-images
+  official-protium:
+    if: github.event_name != 'pull_request'
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify both official Protium images and fetch their Valve files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .build
+          for version in 0.6.2 0.7.0; do
+            gh api "repos/0xLeathery/protium/releases/tags/v$version" > ".build/protium-$version.json"
+          done
+          sources=()
+          for source in Sources/*.swift; do
+            if [[ "$source" != Sources/ManagerApp.swift ]]; then sources+=("$source"); fi
+          done
+          xcrun swiftc -swift-version 5 -parse-as-library "${sources[@]}" tests/RealProtiumImages.swift -o .build/official-protium
+          .build/official-protium
+  bridgeplay-runtime:
+    if: github.event_name != 'pull_request'
+    runs-on: xcode-27
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Stage both official Bridgeplay WineCX engines and restore offline
+        run: sh tests/test-bridgeplay-runtime.sh
