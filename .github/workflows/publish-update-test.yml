@@ -1,0 +1,74 @@
+name: Publish signed alpha update test
+on:
+  push:
+    branches: [release/0.2.0]
+    paths:
+      - updates/SteamMacManager-0.2.0-alpha.3-arm64.appcast.xml
+      - .github/workflows/publish-update-test.yml
+concurrency:
+  group: publish-alpha3-update-test
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.repository == 'Destorino5/steam-mac-manager' && github.ref == 'refs/heads/release/0.2.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the original build provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/Destorino5/steam-mac-manager/actions/runs/46880664870 --jq .head_sha)" = 394611f9136f7add2edbc889f0b73a7198c8bc05
+          gh api repos/Destorino5/steam-mac-manager/actions/runs/46880664870/jobs > "$RUNNER_TEMP/build-jobs.json"
+          python3 - "$RUNNER_TEMP/build-jobs.json" <<'PY'
+          import json, sys
+          jobs = {job['name']: job['conclusion'] for job in json.load(open(sys.argv[1]))['jobs']}
+          for name in ['mac', 'manager-features', 'official-protium', 'bridgeplay-runtime', 'official-images (xcode-27)']:
+              if jobs.get(name) != 'success':
+                  raise SystemExit('Original build check did not pass: ' + name)
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: SteamMacManager-arm64
+          run-id: 46880664870
+          github-token: ${{ github.token }}
+          path: .build/update-assets
+      - name: Verify the signed feed and exact compiled apps
+        run: python3 tests/verify-update-test.py updates/SteamMacManager-0.2.0-alpha.3-arm64.appcast.xml .build/update-assets updates/public-key.txt
+      - name: Publish the verified preview assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo=Destorino5/steam-mac-manager
+          tag=v0.2.0-alpha.3
+          target=394611f9136f7add2edbc889f0b73a7198c8bc05
+          feed=SteamMacManager-0.2.0-alpha.3-arm64.appcast.xml
+          cp "updates/$feed" ".build/update-assets/$feed"
+          # A retry may inspect an existing release, but never replaces its assets.
+          if gh release view "$tag" --repo "$repo" --json isDraft,isPrerelease,targetCommitish > "$RUNNER_TEMP/release.json" 2>/dev/null; then
+            python3 - "$RUNNER_TEMP/release.json" "$target" <<'PY'
+          import json, sys
+          release = json.load(open(sys.argv[1]))
+          if not release['isPrerelease'] or release['targetCommitish'] != sys.argv[2]:
+              raise SystemExit('Refusing to modify an unrelated release')
+          PY
+          else
+            gh release create "$tag" .build/update-assets/* --repo "$repo" \
+              --target "$target" --title 'Steam Mac Manager 0.2.0-alpha.3' \
+              --notes-file updates/alpha3-release.md --draft --prerelease --latest=false
+          fi
+          mkdir -p "$RUNNER_TEMP/release-roundtrip"
+          gh release download "$tag" --repo "$repo" --dir "$RUNNER_TEMP/release-roundtrip"
+          python3 tests/verify-update-test.py "$RUNNER_TEMP/release-roundtrip/$feed" "$RUNNER_TEMP/release-roundtrip" updates/public-key.txt
+          gh release edit "$tag" --repo "$repo" --draft=false --prerelease --latest=false

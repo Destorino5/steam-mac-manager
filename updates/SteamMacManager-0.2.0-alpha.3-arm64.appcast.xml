@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+  <channel>
+    <title>Steam Mac Manager updates</title>
+    <link>https://github.com/Destorino5/steam-mac-manager/releases</link>
+    <description>Stable and optional preview releases of Steam Mac Manager.</description>
+    <language>en</language>
+    <item>
+      <title>Steam Mac Manager 0.2.0-alpha.3</title>
+      <pubDate>Wed, 02 Dec 2026 14:57:32 +0000</pubDate>
+      <sparkle:version>200003</sparkle:version>
+      <sparkle:shortVersionString>0.2.0-alpha.3</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:channel>preview</sparkle:channel>
+      <description>&lt;h2&gt;Steam Mac Manager 0.2.0 alpha 3&lt;/h2&gt;
+&lt;ul&gt;
+  &lt;li&gt;Prefixes are grouped by game, with name and app ID search, library filtering and an expandable list of archived prefixes.&lt;/li&gt;
+  &lt;li&gt;Preview, edit, copy or save diagnostic reports with personal paths removed. The Status page checks whether Steam integration needs refreshing.&lt;/li&gt;
+  &lt;li&gt;The publisher's public update key is now included. This preview is the first signed-update test target for alpha 2.&lt;/li&gt;
+  &lt;li&gt;Signed SMM updates support automatic checks, optional downloads and preview releases. Installation waits for active SMM operations to finish.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;The game grouping, diagnostic report and existing prefix checks passed on the maintainer's Mac in alpha 1. Alpha 2 and alpha 3 have the same compiled app code; their version metadata and app signatures differ so the complete update can be tested. This is a development preview, not the stable 0.2.0 release.&lt;/p&gt;
+&lt;p&gt;&lt;a href="https://github.com/Destorino5/steam-mac-manager/releases/tag/v0.2.0-alpha.3"&gt;Open release page&lt;/a&gt;&lt;/p&gt;</description>
+      <link>https://github.com/Destorino5/steam-mac-manager/releases/tag/v0.2.0-alpha.3</link>
+      <enclosure url="https://github.com/Destorino5/steam-mac-manager/releases/download/v0.2.0-alpha.3/SteamMacManager-0.2.0-alpha.3-arm64.zip" length="5926533" type="application/octet-stream" sparkle:edSignature="xgliDbZR/ugmQnvC6y8nFFSQR0Chc7kAw11Ya54PNtlXvS6ZgA2W8z7hLkON6Y0MUDmiqxf+cNF41Qqk9ybkCQ=="></enclosure>
+    </item>
+  </channel>
+</rss><!-- sparkle-signatures:
+edSignature: GUdA1rAbF3jwlYN016WWmveH0cmB221JovHeZADpTcGowHbi5b4g/4xMR68v+Hr2RrOV/xQPh+L95eBHgW/zDQ==
+length: 2628
+-->
