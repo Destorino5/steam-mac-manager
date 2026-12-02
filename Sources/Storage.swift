@@ -125,7 +125,7 @@ struct StorageCatalog {
                  engine: SteamEngine? = nil, pin: String? = nil, archive: GamePrefix? = nil, excluded: Set<String> = []) {
             do { guard try DefaultState.type(url) != nil else { return } }
             catch { result.notices.append("Could not inspect " + url.path); return }
-            var item = StorageItem(url: url, anchor: anchor, category: category, title: title, detail: detail,
+            var item = StorageItem(url: url.standardizedFileURL, anchor: anchor.standardizedFileURL, category: category, title: title, detail: detail,
                                    protection: protection, engine: engine, pin: pin, archive: archive, excluded: excluded)
             if measure { Self.measure(&item) }
             else { item.identity = try? StorageIdentity.read(url) }

@@ -40,8 +40,9 @@ func checkStorage(in original: URL) throws {
     }
     func item(_ url: URL) throws -> StorageItem {
         let snapshot = catalog.inventory(), expected = url.resolvingSymlinksInPath().standardizedFileURL.path
-        guard let item = snapshot.items.first(where: { $0.url.path == expected }) else {
-            throw ManagerError("Missing fixture item: " + expected + " · " + snapshot.notices.joined(separator: "; "))
+        guard let item = snapshot.items.first(where: { $0.url.standardizedFileURL.path == expected }) else {
+            throw ManagerError("Missing fixture item: " + expected + " · " + snapshot.notices.joined(separator: "; ") +
+                               " · Available: " + snapshot.items.map { $0.url.path }.joined(separator: "; "))
         }
         return item
     }
