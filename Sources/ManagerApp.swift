@@ -845,50 +845,72 @@ private struct StorageView: View {
     }
 
     var body: some View {
+        content
+            .task { if manager.storage == nil && manager.busy == nil { manager.scanStorage() } }
+            .confirmationDialog("Move this item to Trash?", isPresented: showingConfirmation, presenting: selection) { item in
+                Button("Move to Trash", role: .destructive) { selection = nil; manager.trashStorage(item) }
+                Button("Cancel", role: .cancel) { selection = nil }
+            } message: { item in Text(confirmationText(item)) }
+    }
+
+    private var showingConfirmation: Binding<Bool> {
+        Binding(get: { selection != nil }, set: { if !$0 { selection = nil } })
+    }
+
+    private func confirmationText(_ item: StorageItem) -> String {
+        let description = item.title + " · " + item.sizeLabel + "\n" + item.url.path + "\n\n"
+        let warning = item.category == .archives ? "This archive may contain older local saves. " : ""
+        return description + warning + "You can use Finder’s Put Back to restore it before emptying the Trash. Space is reclaimed when you empty the Trash."
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Review storage used by SMM and game prefixes across connected Steam libraries. Quit games and Steam before moving an item to Trash.").foregroundStyle(.secondary)
             if manager.measuringStorage {
                 HStack { ProgressView().controlSize(.small); Text("Measuring storage…").foregroundStyle(.secondary) }
             }
             if let snapshot = manager.storage {
-                summary(snapshot)
-                HStack {
-                    TextField("Search games, runtimes or paths", text: $search).textFieldStyle(.roundedBorder)
-                    Toggle("Removable only", isOn: $removableOnly).toggleStyle(.checkbox)
-                }
-                ForEach(StorageCategory.allCases) { category in
-                    let items = rows(category, in: snapshot)
-                    if !items.isEmpty {
-                        GroupBox(category.rawValue) {
-                            LazyVStack(alignment: .leading, spacing: 12) {
-                                ForEach(items) { item in
-                                    StorageItemRow(item: item, busy: manager.busy != nil || manager.measuringStorage) { selection = item }
-                                    if item.id != items.last?.id { Divider() }
-                                }
-                            }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                }
-                if StorageCategory.allCases.allSatisfy({ rows($0, in: snapshot).isEmpty }) {
-                    Text("No items match this filter.").foregroundStyle(.secondary)
-                }
-                if !snapshot.notices.isEmpty {
-                    DisclosureGroup("Some locations could not be scanned") {
-                        ForEach(snapshot.notices, id: \.self) { Text($0).font(.caption).textSelection(.enabled) }
-                    }
-                }
+                measuredContent(snapshot)
             } else if manager.busy == nil && !manager.measuringStorage {
                 Button("Measure Storage") { manager.scanStorage() }
             }
         }
-        .task { if manager.storage == nil && manager.busy == nil { manager.scanStorage() } }
-        .confirmationDialog("Move this item to Trash?", isPresented: Binding(get: { selection != nil }, set: { if !$0 { selection = nil } }), presenting: selection) { item in
-            Button("Move to Trash", role: .destructive) { selection = nil; manager.trashStorage(item) }
-            Button("Cancel", role: .cancel) { selection = nil }
-        } message: { item in
-            Text(item.title + " · " + item.sizeLabel + "\n" + item.url.path + "\n\n" +
-                 (item.category == .archives ? "This archive may contain older local saves. " : "") +
-                 "You can use Finder’s Put Back to restore it before emptying the Trash. Space is reclaimed when you empty the Trash.")
+    }
+
+    private var filters: some View {
+        HStack {
+            TextField("Search games, runtimes or paths", text: $search).textFieldStyle(.roundedBorder)
+            Toggle("Removable only", isOn: $removableOnly).toggleStyle(.checkbox)
+        }
+    }
+
+    private func measuredContent(_ snapshot: StorageSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            summary(snapshot)
+            filters
+            ForEach(StorageCategory.allCases) { category in section(category, snapshot: snapshot) }
+            if StorageCategory.allCases.allSatisfy({ rows($0, in: snapshot).isEmpty }) {
+                Text("No items match this filter.").foregroundStyle(.secondary)
+            }
+            if !snapshot.notices.isEmpty {
+                DisclosureGroup("Some locations could not be scanned") {
+                    ForEach(snapshot.notices, id: \.self) { Text($0).font(.caption).textSelection(.enabled) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func section(_ category: StorageCategory, snapshot: StorageSnapshot) -> some View {
+        let items = rows(category, in: snapshot)
+        if !items.isEmpty {
+            GroupBox(category.rawValue) {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    ForEach(items) { item in
+                        StorageItemRow(item: item, busy: manager.busy != nil || manager.measuringStorage) { selection = item }
+                        if item.id != items.last?.id { Divider() }
+                    }
+                }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 
