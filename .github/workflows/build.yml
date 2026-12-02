@@ -25,7 +25,7 @@ jobs:
           sh scripts/prepare-sparkle.sh
           xcrun swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos14.0 -F .build/sparkle -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks Sources/*.swift -o .build/SteamMacManager
   mac:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4

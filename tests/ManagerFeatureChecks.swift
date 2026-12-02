@@ -36,7 +36,7 @@ private func expect(_ condition: @autoclosure () -> Bool, _ message: String) thr
         let games = PrefixGame.group([ha, cb, ca, unknown])
         try expect(games.count == 3, "same game in different libraries stays separate")
         let named = games.first { $0.title.hasPrefix("HoloCure") }!
-        try expect(named.live.count == 2 && named.root == ca.state.root, "all families grouped without moving paths")
+        try expect(named.live.count == 2 && named.root.path == ca.state.root.standardizedFileURL.path, "all families grouped without moving paths")
         try expect(named.matches("holocure") && named.matches("2420"), "title and app ID search")
         try expect(!named.matches("HoloCure", libraryPath: b.path), "library filter isolates game state")
         try expect(games.contains { $0.title == "App 999" }, "missing manifest retains prefix access")
