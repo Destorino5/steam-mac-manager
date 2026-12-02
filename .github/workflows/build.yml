@@ -73,6 +73,8 @@ jobs:
           python3 tests/test-protium-runtime.py .build/fex-runner "$RUNNER_TEMP/protium-0.6.2/macos" "$RUNNER_TEMP/protium-0.7.0/macos"
       - name: Build and verify the Apple Silicon app
         run: SMM_PROVIDER_BUILT=1 sh scripts/package.sh
+      - name: Prepare the initial signed-update test starter
+        run: sh tests/prepare-update-bootstrap.sh
       - uses: actions/upload-artifact@v4
         with:
           name: SteamMacManager-arm64
@@ -139,7 +141,7 @@ jobs:
           done
           sources=()
           for source in Sources/*.swift; do
-            if [[ "$source" != Sources/ManagerApp.swift ]]; then sources+=("$source"); fi
+            if [[ "$source" != Sources/ManagerApp.swift && "$source" != Sources/AppUpdates.swift ]]; then sources+=("$source"); fi
           done
           xcrun swiftc -swift-version 5 -parse-as-library "${sources[@]}" tests/RealProtiumImages.swift -o .build/official-protium
           .build/official-protium
