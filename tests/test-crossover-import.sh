@@ -32,7 +32,7 @@ echo 'PASS released CrossOver prefix prompt, cancel, open SMM and optional conti
 if [ "$(uname)" = Darwin ]; then
     /usr/bin/ditto -xk "dist/SteamMacManager-$(cat VERSION)-arm64.zip" "$tmp"
     tool="$tmp/Steam Mac Manager.app/Contents/Helpers/CrossOverImporter"
-    /usr/bin/lipo -verify_arch arm64 "$tool"
+    /usr/bin/lipo "$tool" -verify_arch arm64
     /usr/bin/codesign --verify --strict "$tool"
     if [ "$(uname -m)" != arm64 ]; then
         # Keep the distributed arm64 helper intact. Execute the same selected
