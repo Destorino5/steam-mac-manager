@@ -33,7 +33,7 @@ class UpdatePackagingTests(unittest.TestCase):
         self.key = base64.b64encode(bytes(range(32))).decode()
         self.signature = base64.b64encode(bytes(range(64))).decode()
         self.feed = self.root / "updates/appcast.xml"
-        self.feed.write_bytes((ROOT / "updates/appcast.xml").read_bytes())
+        self.feed.write_text('<rss version="2.0"><channel><title>Test updates</title></channel></rss>')
 
     def archive(self, info):
         path = self.root / ("SteamMacManager-" + info["SMMReleaseVersion"] + "-arm64.zip")
@@ -65,7 +65,8 @@ class UpdatePackagingTests(unittest.TestCase):
         self.assertTrue(info["SURequireSignedFeed"])
         self.assertFalse(info["SUSendProfileInfo"])
         archive = self.archive(info)
-        document = updates.prepare(archive, self.key, self.signature, self.feed)
+        notes = '<h2>Changes</h2><p>Names &amp; prefixes.</p>'
+        document = updates.prepare(archive, self.key, self.signature, self.feed, notes)
         item = document.getroot().find("channel/item")
         ns = "{" + updates.SPARKLE + "}"
         self.assertEqual(item.findtext(ns + "channel"), "preview")
@@ -74,6 +75,7 @@ class UpdatePackagingTests(unittest.TestCase):
         self.assertEqual(enclosure.get(ns + "edSignature"), self.signature)
         self.assertEqual(int(enclosure.get("length")), archive.stat().st_size)
         self.assertTrue(enclosure.get("url").endswith("/v0.2.0-alpha.1/" + archive.name))
+        self.assertTrue(item.findtext("description").startswith(notes))
         document.write(self.feed)
         with self.assertRaises(ValueError):
             updates.prepare(archive, self.key, self.signature, self.feed)

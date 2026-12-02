@@ -1,6 +1,7 @@
 """Build update-feed metadata from the actual signed app ZIP, without reading a private key."""
 import base64
 import datetime
+import html
 from email.utils import format_datetime
 from pathlib import Path
 import plistlib
@@ -13,7 +14,7 @@ SPARKLE = "http://www.andymatuschak.org/xml-namespaces/sparkle"
 ET.register_namespace("sparkle", SPARKLE)
 
 
-def prepare(archive, public_key, signature, feed):
+def prepare(archive, public_key, signature, feed, release_notes=None):
     if len(base64.b64decode(signature, validate=True)) != 64:
         raise ValueError("Invalid update signature")
     with zipfile.ZipFile(archive) as package:
@@ -45,8 +46,10 @@ def prepare(archive, public_key, signature, feed):
     if "-" in version:
         ET.SubElement(item, f"{{{SPARKLE}}}channel").text = "preview"
     url = f"https://github.com/Destorino5/steam-mac-manager/releases/download/v{version}/{archive.name}"
-    ET.SubElement(item, "description").text = "See the release notes for features and installation information."
-    ET.SubElement(item, "link").text = f"https://github.com/Destorino5/steam-mac-manager/releases/tag/v{version}"
+    release_url = f"https://github.com/Destorino5/steam-mac-manager/releases/tag/v{version}"
+    notes = release_notes or "<p>See the release page for features and installation information.</p>"
+    ET.SubElement(item, "description").text = notes + f'<p><a href="{html.escape(release_url, quote=True)}">Open release page</a></p>'
+    ET.SubElement(item, "link").text = release_url
     ET.SubElement(item, "enclosure", {"url": url, "length": str(archive.stat().st_size), "type": "application/octet-stream",
                                       f"{{{SPARKLE}}}edSignature": signature})
     channel.append(item)
@@ -57,7 +60,8 @@ def prepare(archive, public_key, signature, feed):
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[1]
     archive = Path(sys.argv[1])
-    document = prepare(archive, sys.argv[2], sys.argv[3], root / "updates/appcast.xml")
+    notes = (root / "updates/release-notes.html").read_text(encoding="utf-8")
+    document = prepare(archive, sys.argv[2], sys.argv[3], root / "updates/appcast.xml", notes)
     output = archive.with_suffix(".appcast.xml")
     document.write(output, encoding="utf-8", xml_declaration=True)
     print(output)

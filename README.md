@@ -65,7 +65,7 @@ If new choices are missing from Steam, quit Steam, choose **Status → Sync Stea
 
 ## Saves and game prefixes
 
-A **prefix** holds a game’s Windows environment, registry, settings and local files. The **Prefixes** page lists them by Steam app ID. Use **Reveal** to open a prefix in Finder or **Back Up…** to copy it to a folder you choose. Finish Steam Cloud sync and quit the game and Steam before managing these files.
+A **prefix** holds a game’s Windows environment, registry, settings and local files. Use **Reveal** to open a prefix in Finder or **Back Up…** to copy it to a folder you choose. Finish Steam Cloud sync and quit the game and Steam before managing these files.
 
 In 0.2.0, the page groups prefixes by game name from Steam's local manifests. Search by name or app ID and filter by Steam library. The same app in different libraries stays separate. Expand **Archived prefixes** under a game to access its previous copies. Games without an available manifest keep their app ID as the title.
 
@@ -108,5 +108,6 @@ A **MacBuildKit.zip** contains the provider and helper build inputs. Extract the
 | [NotProton](https://github.com/NotProtonNot/NotProton) | NotProtonNot and contributors provide the CrossOver game launcher, runtime integration and the upstream Steam compatibility component adapted by SMM. [CrossOver by CodeWeavers](https://www.codeweavers.com/crossover) |
 | [Bridgeplay](https://github.com/raymondchins/Bridgeplay) | raymondchins and contributors provide the WineCX integration and launcher. [WineCX](https://github.com/dappermint/winecx-gptk) |
 | [Ludusavi Manifest](https://github.com/mtkennerly/ludusavi-manifest) | Matthew Kennerly and PCGamingWiki contributors provide the Windows save-location data. |
+| [Sparkle](https://sparkle-project.org/) | Sparkle contributors provide the signed app-update framework used from SMM 0.2.0. |
 
 SMM is an independent project. Steam is a trademark of Valve. Mac and macOS are trademarks of Apple. Corresponding source and notices for bundled components and helpers ship inside the app. [Component notices and build instructions](Provider/NOTICE.md)
