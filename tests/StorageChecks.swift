@@ -6,6 +6,7 @@ private func storageExpect(_ condition: @autoclosure () throws -> Bool, _ messag
 }
 
 func checkStorage(in original: URL) throws {
+    try files.createDirectory(at: original, withIntermediateDirectories: true)
     let root = original.resolvingSymlinksInPath().standardizedFileURL
     func put(_ text: String, _ url: URL, executable: Bool = false) throws {
         try files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -38,7 +39,10 @@ func checkStorage(in original: URL) throws {
         }
     }
     func item(_ url: URL) throws -> StorageItem {
-        guard let item = catalog.inventory().items.first(where: { $0.url.path == url.path }) else { throw ManagerError("Missing fixture item: " + url.path) }
+        let snapshot = catalog.inventory(), expected = url.resolvingSymlinksInPath().standardizedFileURL.path
+        guard let item = snapshot.items.first(where: { $0.url.path == expected }) else {
+            throw ManagerError("Missing fixture item: " + expected + " · " + snapshot.notices.joined(separator: "; "))
+        }
         return item
     }
 
