@@ -1,16 +1,29 @@
 name: Build and test Mac manager
 on:
   push:
-    branches: [main]
+    branches: [main, release/0.2.0]
   pull_request:
     branches: [main]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/release/0.2.0' }}
 permissions:
   contents: read
 jobs:
+  manager-features:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify grouping, diagnostics and update metadata
+        run: bash tests/test-manager-features.sh
+      - name: Compile the app with the pinned Sparkle framework
+        run: |
+          sh scripts/prepare-sparkle.sh
+          xcrun swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos14.0 -F .build/sparkle -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks Sources/*.swift -o .build/SteamMacManager
   mac:
     runs-on: macos-15
     timeout-minutes: 20

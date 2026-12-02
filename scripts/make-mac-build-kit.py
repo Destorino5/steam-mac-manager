@@ -113,9 +113,9 @@ helpers = [
     ("CrossOverImporter", "crossover-import-source", "build-crossover-importer.sh", ["original/LICENSE", "original/NOTICE"]),
     ("BridgeplaySetup", "bridgeplay-source", "build-bridgeplay-helper.sh", ["LICENSE", "NOTICE"]),
 ]
-inputs = [root / name for name in ["Build-for-My-Mac.command", "README.md", "VERSION"]]
-inputs.extend(root / "tests" / name for name in ["CoreChecks.swift", "HoloCureSaveChecks.swift", "LocalSaveChecks.swift"])
-for directory in ["Helpers", "Provider", "Resources", "Sources", "scripts"]:
+inputs = [root / name for name in ["Build-for-My-Mac.command", "Prepare-Update-Key.command", "Sign-Update.command", "README.md", "VERSION", "BUILD_NUMBER"]]
+inputs.extend(root / "tests" / name for name in ["CoreChecks.swift", "HoloCureSaveChecks.swift", "LocalSaveChecks.swift", "ManagerFeatureChecks.swift", "test-manager-features.sh", "test-update-packaging.py"])
+for directory in ["Helpers", "Provider", "Resources", "Sources", "scripts", "updates", "docs"]:
     inputs.extend(p for p in (root / directory).rglob("*") if p.is_file() and "__pycache__" not in p.parts)
 
 staging = out.with_suffix(".tmp")
@@ -123,6 +123,10 @@ try:
     with zipfile.ZipFile(args.app_zip) as release, zipfile.ZipFile(staging, "w", zipfile.ZIP_DEFLATED) as package:
         for path in sorted(inputs):
             package.write(path, folder + "/" + str(path.relative_to(root)))
+        sparkle = root / ".build/Sparkle-2.10.1.tar.xz"
+        if hashlib.sha256(sparkle.read_bytes()).hexdigest() != "1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27":
+            raise ValueError("Sparkle does not match the pinned release. Run scripts/prepare-sparkle.sh first.")
+        write_entry(package, ".build/" + sparkle.name, sparkle.read_bytes())
         data = release.read(provider + "source.tar.gz")
         if args.rebuild_provider:
             if hashlib.sha256(args.app_zip.read_bytes()).hexdigest() != "9c1b14b9dceff7b016dd7233d20ac15971a3210541a567cc748189cdf10a3c17":

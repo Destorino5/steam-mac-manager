@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Steam Mac Manager updates</title>
+    <link>https://github.com/Destorino5/steam-mac-manager/releases</link>
+    <description>Stable and optional preview releases of Steam Mac Manager.</description>
+    <language>en</language>
+  </channel>
+</rss>

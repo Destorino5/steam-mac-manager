@@ -2,6 +2,8 @@
 
 # Steam Mac Manager
 
+**0.2.0 development:** all work for this version lives on `release/0.2.0` until release. The current stable download is 0.1.0. This branch adds SMM self-updates, diagnostic previews and prefixes grouped by game. [Development and publisher notes](docs/0.2.0-development.md)
+
 Steam Mac Manager (SMM) brings Windows compatibility tools into the Mac Steam client. Install the tools in SMM, then choose a version and change settings in each game’s **Properties → Compatibility** page. Launch games from Steam and close SMM while you play.
 
 SMM supports **Protium**, **Hadron**, **Bridgeplay WineCX** and **CrossOver via NotProton**. You can keep multiple runtime versions, pin a game to a working build, follow the latest installed version, share local saves between tools and recover an earlier game prefix.
@@ -49,6 +51,10 @@ Steam’s **Launch Options** can stay empty unless a game needs specific argumen
 
 ## Updates
 
+In 0.2.0, **Status → Steam Mac Manager updates** controls updates to SMM itself. Choose automatic checks, optional automatic downloads and whether to include preview releases. The app menu also offers **Check for SMM Updates…**. Signed updates wait for active SMM operations to finish. A development build without the publisher's update key offers the releases page instead.
+
+SMM updates and runtime updates have separate controls. If updated components need registering in Steam, the Status page explains when to quit Steam and sync them. The first upgrade from 0.1.0 requires downloading the new app manually.
+
 SMM checks upstream releases at startup. Use **Runtimes → Check for Updates** to refresh the list and **Download Updates** to fetch available updates. **Stage Release…** lets you keep selected Hadron and Protium versions side by side.
 
 The **CrossOver via NotProton** card shows the prepared integration version and the latest upstream version. **Prepare Components** obtains compatible NotProton runner files, including before your first CrossOver import. If the latest upstream interface changes, SMM can retain an earlier compatible runner. Import a newly activated CrossOver app to add a CodeWeavers update.
@@ -60,6 +66,10 @@ If new choices are missing from Steam, quit Steam, choose **Status → Sync Stea
 ## Saves and game prefixes
 
 A **prefix** holds a game’s Windows environment, registry, settings and local files. The **Prefixes** page lists them by Steam app ID. Use **Reveal** to open a prefix in Finder or **Back Up…** to copy it to a folder you choose. Finish Steam Cloud sync and quit the game and Steam before managing these files.
+
+In 0.2.0, the page groups prefixes by game name from Steam's local manifests. Search by name or app ID and filter by Steam library. The same app in different libraries stays separate. Expand **Archived prefixes** under a game to access its previous copies. Games without an available manifest keep their app ID as the title.
+
+Use **Diagnostics…** on a game, or **Status → Preview Diagnostic Report…**, to review and edit a report before copying or saving it. Reports contain versions, integration health and selected launch outcomes. Personal paths are replaced. Complete logs, save contents and environment variables are excluded, and SMM never uploads a report automatically.
 
 **Local save sharing starts enabled.** Launch the tool with the progress you want first and quit the game normally. SMM transfers recognised local save files to the next managed tool before the game opens. Steam Cloud operates separately and depends on the game.
 

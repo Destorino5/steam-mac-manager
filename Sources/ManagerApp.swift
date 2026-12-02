@@ -30,6 +30,10 @@ final class Manager: ObservableObject {
     @Published var releases: [Engine: Release] = [:]
     @Published var catalogErrors: [Engine: String] = [:]
     @Published var prefixes: [GamePrefix] = []
+    @Published var prefixGames: [PrefixGame] = []
+    @Published var health = SteamHealth.checking
+    @Published var diagnosticReport: DiagnosticReport?
+    private var healthGeneration = 0
     @Published var protiumReleases = [Release]()
     @Published var protiumBuilds = [String]()
     @Published var hadronReleases: [Release] = []
@@ -91,6 +95,15 @@ final class Manager: ObservableObject {
         let receipts = support.appendingPathComponent("Steam Mac Manager/CrossOver Imports/Builds")
         hasImportedCrossOver = (try? files.contentsOfDirectory(atPath: receipts.path).contains { $0.hasSuffix(".tsv") }) == true
         prefixes = GamePrefix.libraries(in: support.appendingPathComponent("Steam")).flatMap { GamePrefix.list(in: $0) }
+        prefixGames = PrefixGame.group(prefixes)
+        if busy == nil {
+            healthGeneration += 1
+            let generation = healthGeneration, binary = steamChoices.binary
+            Task {
+                let result = await Task.detached { SteamHealth.inspect(config, binary: binary) }.value
+                if generation == healthGeneration, busy == nil { health = result }
+            }
+        }
     }
 
     func activity(_ label: String, operation: @escaping () async throws -> String?) {
@@ -327,6 +340,24 @@ final class Manager: ObservableObject {
         }
     }
 
+    func prepareDiagnostics(game: PrefixGame? = nil) {
+        let config = integration, binary = steamChoices.binary
+        let runtimeLines = ["Hadron: " + hadronBuilds.map(\.version).joined(separator: ", "),
+                            "Protium: " + protiumBuilds.joined(separator: ", "),
+                            "Bridgeplay WineCX: " + bridgeplayBuilds.map(\.rawValue).joined(separator: ", "),
+                            "CrossOver: " + crossOverChoices.joined(separator: ", "),
+                            "NotProton components: " + (selectedComponents?.version ?? (hasImportedCrossOver ? NotProtonComponents.baseline.version : "not prepared"))]
+        let version = UpdatePolicy.releaseVersion(), build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
+        activity("Preparing diagnostic preview…") {
+            let report = await Task.detached {
+                DiagnosticReport.capture(config: config, binary: binary, version: version, build: build,
+                                         runtimeLines: runtimeLines, game: game)
+            }.value
+            self.diagnosticReport = report
+            return nil
+        }
+    }
+
     func upgradeSaveToolsIfReady() {
         guard saveToolsNeedSync, busy == nil, (try? requireSteamQuit()) != nil else { return }
         syncSteamChoices(setup: true)
@@ -419,7 +450,10 @@ enum Pane: String, CaseIterable, Identifiable {
 struct ManagerWindow: View {
     @State private var managedPrefix: GamePrefix?
     @State private var historyFor: GamePrefix?
-    @StateObject private var manager = Manager()
+    @ObservedObject var manager: Manager
+    @ObservedObject var updates: AppUpdates
+    @State private var gameSearch = ""
+    @State private var libraryFilter = ""
     @State private var removingChoices = false
     @State private var pane: Pane? = .status
     @State private var settingUp = false
@@ -445,7 +479,13 @@ struct ManagerWindow: View {
             .toolbar { Button { manager.refresh() } label: { Label("Refresh local status", systemImage: "arrow.clockwise") } }
         }
         .frame(minWidth: 700, minHeight: 430)
-        .onAppear { manager.refresh(); manager.upgradeSaveToolsIfReady(); if manager.releases.isEmpty { manager.checkReleases() } }
+        .onAppear {
+            updates.activity = { [weak manager] in manager?.busy }
+            updates.start()
+            manager.refresh(); manager.upgradeSaveToolsIfReady()
+            if manager.releases.isEmpty { manager.checkReleases() }
+        }
+        .onChange(of: manager.busy) { _, _ in updates.operationFinished() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in manager.refresh() }
         .alert("Steam Mac Manager", isPresented: Binding(get: { manager.message != nil }, set: { if !$0 { manager.message = nil } })) {
             Button("OK") { manager.message = nil }
@@ -453,6 +493,7 @@ struct ManagerWindow: View {
         .sheet(item: $historyFor) { prefix in
             PreviousSavesView(sharing: LocalGameSaves(game: prefix.state, support: manager.support))
         }
+        .sheet(item: $manager.diagnosticReport) { report in DiagnosticReportView(report: report) }
         .confirmationDialog(managedPrefix.map {
             ($0.isManagedArchive ? "Restore the " : "Archive the ") + $0.family.title + " prefix for app " + $0.appID + "?"
         } ?? "", isPresented: Binding(get: { managedPrefix != nil }, set: { if !$0 { managedPrefix = nil } }),
@@ -477,6 +518,8 @@ struct ManagerWindow: View {
         GroupBox("Steam compatibility") {
             VStack(alignment: .leading, spacing: 10) {
                 LabeledContent("Current integration", value: manager.host.rawValue)
+                Label(manager.health.title, systemImage: manager.health.level == .ready ? "checkmark.circle" : "info.circle")
+                if !manager.health.detail.isEmpty { Text(manager.health.detail).font(.callout).foregroundStyle(.secondary) }
                 Text("Stage Protium, Hadron or Bridgeplay WineCX in Runtimes, then set up Steam. Each game’s Compatibility page offers pinned builds and Latest. Import a licensed CrossOver app in Runtimes to add its FEX and Rosetta choices.")
                     .foregroundStyle(.secondary)
                 HStack {
@@ -492,6 +535,25 @@ struct ManagerWindow: View {
                         Button("Remove SMM Registrations…") { removingChoices = true }
                     }
                 }.disabled(manager.busy != nil)
+                Button("Preview Diagnostic Report…") { manager.prepareDiagnostics() }.disabled(manager.busy != nil)
+            }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        GroupBox("Steam Mac Manager updates") {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Installed version: " + UpdatePolicy.releaseVersion()).font(.headline)
+                if updates.available {
+                    Button("Check for SMM Updates…") { updates.check() }.disabled(!updates.canCheck || manager.busy != nil)
+                    Toggle("Check for SMM updates automatically", isOn: Binding(get: { updates.checksAutomatically }, set: updates.setAutomaticChecks))
+                    Toggle("Download SMM updates automatically", isOn: Binding(get: { updates.downloadsAutomatically }, set: updates.setAutomaticDownloads))
+                    Toggle("Include preview releases", isOn: $updates.includePreviews)
+                    Text("Updates use signed packages. Installation waits for active SMM operations to finish. Automatic downloads can be installed when you quit SMM.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("Automatic updates are not available in this development build.").foregroundStyle(.secondary)
+                    Link("View SMM releases", destination: UpdatePolicy.releasesURL)
+                }
+                if updates.waitingForOperation { Text("An update is ready. Installation will continue after the current operation finishes.") }
+                if let problem = updates.problem { Text(problem).font(.caption).foregroundStyle(.secondary) }
             }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -604,26 +666,64 @@ struct ManagerWindow: View {
                isOn: Binding(get: { manager.automaticSaves }, set: { manager.setAutomaticSaves($0) }))
         Text("Supported games carry their checkpoint to the next tool on this Mac. Each game can opt out in Save Sharing.")
             .font(.callout).foregroundStyle(.secondary)
+        HStack {
+            TextField("Search game name or app ID", text: $gameSearch).textFieldStyle(.roundedBorder)
+            Picker("Steam library", selection: $libraryFilter) {
+                Text("All libraries").tag("")
+                ForEach(Array(Set(manager.prefixGames.map { $0.library.standardizedFileURL.path })).sorted(), id: \.self) { path in
+                    Text(path).tag(path)
+                }
+            }.frame(maxWidth: 300)
+        }
         if manager.prefixes.isEmpty { Text("Steam game prefixes appear after a Windows game first runs. Connect any external Steam library, then refresh.").foregroundStyle(.secondary) }
-        ForEach(manager.prefixes) { prefix in
+        let games = manager.prefixGames.filter { $0.matches(gameSearch, libraryPath: libraryFilter) }
+        if games.isEmpty && !manager.prefixes.isEmpty { Text("No games match this search or library.").foregroundStyle(.secondary) }
+        ForEach(games) { game in
             GroupBox {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("App \(prefix.appID) · \(prefix.label)").font(.headline)
-                    if prefix.saveFamily != nil {
-                        let sharing = LocalGameSaves(game: prefix.state, support: manager.support)
-                        let record = (try? sharing.read()) ?? LocalGameSaves.Record()
-                        let mode = record.mode
-                        let covered = (try? sharing.patterns(record).isEmpty) == false
-                        Text(mode == .off ? "Local save sharing stopped" : !covered ? "No catalogued save folder · Choose Add Save Folder in Save Sharing" : mode == .on ? "Local save sharing enabled" :
-                             (manager.automaticSaves ? "Uses global save sharing (on)" : "Uses global save sharing (off)"))
-                            .font(.caption).foregroundStyle(.secondary)
-                        if let problem = sharing.lastError() { Text(problem).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(game.title).font(.headline)
+                            Text("App \(game.appID) · \(game.libraryLabel)").font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                        }
+                        Spacer()
+                        Button("Diagnostics…") { manager.prepareDiagnostics(game: game) }.disabled(manager.busy != nil)
                     }
-                    Text(prefix.url.path).lineLimit(2).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                    prefixControls(prefix)
+                    if let prefix = game.live.first { sharingStatus(prefix) }
+                    ForEach(game.live) { prefix in
+                        Divider()
+                        prefixRow(prefix)
+                    }
+                    if !game.archived.isEmpty {
+                        DisclosureGroup("Archived prefixes (\(game.archived.count))") {
+                            ForEach(game.archived) { prefix in
+                                Divider()
+                                prefixRow(prefix)
+                            }
+                        }
+                    }
                 }.padding(5).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+
+    private func prefixRow(_ prefix: GamePrefix) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(prefix.label).font(.subheadline).fontWeight(.semibold)
+            Text(prefix.url.path).lineLimit(2).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+            prefixControls(prefix)
+        }.padding(.vertical, 5)
+    }
+
+    @ViewBuilder private func sharingStatus(_ prefix: GamePrefix) -> some View {
+        let sharing = LocalGameSaves(game: prefix.state, support: manager.support)
+        let record = (try? sharing.read()) ?? LocalGameSaves.Record()
+        let mode = record.mode
+        let covered = (try? sharing.patterns(record).isEmpty) == false
+        Text(mode == .off ? "Local save sharing stopped" : !covered ? "No catalogued save folder · Choose Add Save Folder in Save Sharing" : mode == .on ? "Local save sharing enabled" :
+             (manager.automaticSaves ? "Uses global save sharing (on)" : "Uses global save sharing (off)"))
+            .font(.caption).foregroundStyle(.secondary)
+        if let problem = sharing.lastError() { Text(problem).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
     }
 
     private func prefixControls(_ prefix: GamePrefix) -> some View {
@@ -660,6 +760,37 @@ struct ManagerWindow: View {
                 }.fixedSize().disabled(manager.busy != nil)
             }
         }.controlSize(.regular)
+    }
+}
+
+private struct DiagnosticReportView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var text: String
+    @State private var status: String?
+    init(report: DiagnosticReport) { _text = State(initialValue: report.text) }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Diagnostic report").font(.title2)
+            Text("Review or edit this report before sharing it. Nothing is uploaded automatically.").foregroundStyle(.secondary)
+            TextEditor(text: $text).font(.system(.body, design: .monospaced)).frame(minHeight: 300)
+            if let status { Text(status).font(.caption).foregroundStyle(.secondary) }
+            HStack {
+                Button("Copy Report") {
+                    NSPasteboard.general.clearContents()
+                    status = NSPasteboard.general.setString(text, forType: .string) ? "Report copied." : "Could not copy the report."
+                }
+                Button("Save Report…") {
+                    let panel = NSSavePanel()
+                    panel.allowedContentTypes = [.plainText]
+                    panel.nameFieldStringValue = "SteamMacManager-Diagnostics.txt"
+                    guard panel.runModal() == .OK, let url = panel.url else { return }
+                    do { try text.write(to: url, atomically: true, encoding: .utf8); status = "Report saved." }
+                    catch { status = error.localizedDescription }
+                }
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }.padding(20).frame(width: 680, height: 500)
     }
 }
 
@@ -709,5 +840,17 @@ private struct PreviousSavesView: View {
 }
 
 @main struct SteamMacManager: App {
-    var body: some Scene { Window("Steam Mac Manager", id: "manager") { ManagerWindow() } }
+    @StateObject private var manager = Manager()
+    @StateObject private var updates = AppUpdates()
+    @NSApplicationDelegateAdaptor(ManagerApplicationDelegate.self) private var appDelegate
+    var body: some Scene {
+        Window("Steam Mac Manager", id: "manager") {
+            ManagerWindow(manager: manager, updates: updates)
+                .onAppear { appDelegate.activity = { [weak manager] in manager?.busy } }
+        }.commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for SMM Updates…") { updates.check() }.disabled(!updates.canCheck || manager.busy != nil)
+            }
+        }
+    }
 }
