@@ -34,6 +34,7 @@ final class Manager: ObservableObject {
     @Published var health = SteamHealth.checking
     @Published var diagnosticReport: DiagnosticReport?
     private var healthGeneration = 0
+    var activityDidFinish: (() -> Void)?
     @Published var protiumReleases = [Release]()
     @Published var protiumBuilds = [String]()
     @Published var hadronReleases: [Release] = []
@@ -114,6 +115,7 @@ final class Manager: ObservableObject {
             catch { message = error.localizedDescription }
             busy = nil
             refresh()
+            activityDidFinish?()
         }
     }
 
@@ -342,11 +344,14 @@ final class Manager: ObservableObject {
 
     func prepareDiagnostics(game: PrefixGame? = nil) {
         let config = integration, binary = steamChoices.binary
-        let runtimeLines = ["Hadron: " + hadronBuilds.map(\.version).joined(separator: ", "),
-                            "Protium: " + protiumBuilds.joined(separator: ", "),
-                            "Bridgeplay WineCX: " + bridgeplayBuilds.map(\.rawValue).joined(separator: ", "),
-                            "CrossOver: " + crossOverChoices.joined(separator: ", "),
-                            "NotProton components: " + (selectedComponents?.version ?? (hasImportedCrossOver ? NotProtonComponents.baseline.version : "not prepared"))]
+        let hadron = hadronBuilds.map { $0.version }.joined(separator: ", ")
+        let protium = protiumBuilds.joined(separator: ", ")
+        let bridgeplay = bridgeplayBuilds.map { $0.rawValue }.joined(separator: ", ")
+        let crossover = crossOverChoices.joined(separator: ", ")
+        let components = selectedComponents?.version ?? (hasImportedCrossOver ? NotProtonComponents.baseline.version : "not prepared")
+        let runtimeLines: [String] = ["Hadron: " + hadron, "Protium: " + protium,
+                                      "Bridgeplay WineCX: " + bridgeplay, "CrossOver: " + crossover,
+                                      "NotProton components: " + components]
         let version = UpdatePolicy.releaseVersion(), build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
         activity("Preparing diagnostic preview…") {
             let report = await Task.detached {
@@ -459,6 +464,25 @@ struct ManagerWindow: View {
     @State private var settingUp = false
 
     var body: some View {
+        navigationWithDialogs
+            .onAppear {
+                updates.activity = { [weak manager] in manager?.busy }
+                manager.activityDidFinish = { [weak updates] in updates?.operationFinished() }
+                updates.start()
+                manager.refresh(); manager.upgradeSaveToolsIfReady()
+                if manager.releases.isEmpty { manager.checkReleases() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in manager.refresh() }
+            .alert("Steam Mac Manager", isPresented: Binding(get: { manager.message != nil }, set: { if !$0 { manager.message = nil } })) {
+                Button("OK") { manager.message = nil }
+            } message: { Text(manager.message ?? "") }
+            .sheet(item: $historyFor) { prefix in
+                PreviousSavesView(sharing: LocalGameSaves(game: prefix.state, support: manager.support))
+            }
+            .sheet(item: $manager.diagnosticReport) { report in DiagnosticReportView(report: report) }
+    }
+
+    private var navigation: some View {
         NavigationSplitView {
             List(Pane.allCases, selection: $pane) { page in Label(page.rawValue, systemImage: page.icon).tag(page) }
                 .navigationSplitViewColumnWidth(min: 145, ideal: 165)
@@ -479,24 +503,17 @@ struct ManagerWindow: View {
             .toolbar { Button { manager.refresh() } label: { Label("Refresh local status", systemImage: "arrow.clockwise") } }
         }
         .frame(minWidth: 700, minHeight: 430)
-        .onAppear {
-            updates.activity = { [weak manager] in manager?.busy }
-            updates.start()
-            manager.refresh(); manager.upgradeSaveToolsIfReady()
-            if manager.releases.isEmpty { manager.checkReleases() }
-        }
-        .onChange(of: manager.busy) { _, _ in updates.operationFinished() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in manager.refresh() }
-        .alert("Steam Mac Manager", isPresented: Binding(get: { manager.message != nil }, set: { if !$0 { manager.message = nil } })) {
-            Button("OK") { manager.message = nil }
-        } message: { Text(manager.message ?? "") }
-        .sheet(item: $historyFor) { prefix in
-            PreviousSavesView(sharing: LocalGameSaves(game: prefix.state, support: manager.support))
-        }
-        .sheet(item: $manager.diagnosticReport) { report in DiagnosticReportView(report: report) }
-        .confirmationDialog(managedPrefix.map {
-            ($0.isManagedArchive ? "Restore the " : "Archive the ") + $0.family.title + " prefix for app " + $0.appID + "?"
-        } ?? "", isPresented: Binding(get: { managedPrefix != nil }, set: { if !$0 { managedPrefix = nil } }),
+    }
+
+    private var managedPrefixTitle: String {
+        guard let prefix = managedPrefix else { return "" }
+        let action = prefix.isManagedArchive ? "Restore" : "Archive"
+        return "\(action) the \(prefix.family.title) prefix for app \(prefix.appID)?"
+    }
+
+    private var navigationWithDialogs: some View {
+        navigation
+        .confirmationDialog(managedPrefixTitle, isPresented: Binding(get: { managedPrefix != nil }, set: { if !$0 { managedPrefix = nil } }),
                             presenting: managedPrefix) { prefix in
             Button(prefix.isManagedArchive ? "Restore Archive" : "Archive & Start Fresh") { manager.changeManagedPrefix(prefix) }
         } message: { prefix in
