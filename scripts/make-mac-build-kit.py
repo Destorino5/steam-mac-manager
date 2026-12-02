@@ -114,7 +114,7 @@ helpers = [
     ("BridgeplaySetup", "bridgeplay-source", "build-bridgeplay-helper.sh", ["LICENSE", "NOTICE"]),
 ]
 inputs = [root / name for name in ["Build-for-My-Mac.command", "Prepare-Update-Key.command", "Sign-Update.command", "README.md", "VERSION", "BUILD_NUMBER"]]
-inputs.extend(root / "tests" / name for name in ["CoreChecks.swift", "HoloCureSaveChecks.swift", "LocalSaveChecks.swift", "ManagerFeatureChecks.swift", "test-manager-features.sh", "test-update-packaging.py"])
+inputs.extend(root / "tests" / name for name in ["CoreChecks.swift", "HoloCureSaveChecks.swift", "LocalSaveChecks.swift", "ManagerFeatureChecks.swift", "StorageChecks.swift", "test-manager-features.sh", "test-update-packaging.py"])
 for directory in ["Helpers", "Provider", "Resources", "Sources", "scripts", "updates", "docs"]:
     inputs.extend(p for p in (root / directory).rglob("*") if p.is_file() and "__pycache__" not in p.parts)
 

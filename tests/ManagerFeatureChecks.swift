@@ -61,6 +61,7 @@ private func expect(_ condition: @autoclosure () -> Bool, _ message: String) thr
         try expect(installs == 0 && gate.isWaiting, "busy operation keeps update pending")
         gate.resumeIfIdle(true); gate.resumeIfIdle(true)
         try expect(installs == 1 && !gate.isWaiting, "installation resumes exactly once when idle")
+        try checkStorage(in: root.appendingPathComponent("storage"))
         print("PASS: game grouping, library isolation, diagnostic redaction and updater policy")
     }
 }

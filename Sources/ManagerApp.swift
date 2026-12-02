@@ -33,6 +33,9 @@ final class Manager: ObservableObject {
     @Published var prefixGames: [PrefixGame] = []
     @Published var health = SteamHealth.checking
     @Published var diagnosticReport: DiagnosticReport?
+    @Published var storage: StorageSnapshot?
+    @Published var measuringStorage = false
+    private var storageGeneration = 0
     private var healthGeneration = 0
     var activityDidFinish: (() -> Void)?
     @Published var protiumReleases = [Release]()
@@ -109,6 +112,8 @@ final class Manager: ObservableObject {
 
     func activity(_ label: String, operation: @escaping () async throws -> String?) {
         guard busy == nil else { return }
+        storageGeneration += 1
+        storage = nil
         busy = label
         Task {
             do { message = try await operation() }
@@ -116,6 +121,49 @@ final class Manager: ObservableObject {
             busy = nil
             refresh()
             activityDidFinish?()
+        }
+    }
+
+    func scanStorage() {
+        guard busy == nil, !measuringStorage else { return }
+        let catalog = StorageCatalog(config: integration)
+        storageGeneration += 1
+        let generation = storageGeneration
+        measuringStorage = true
+        Task {
+            let result = await Task.detached { catalog.inventory() }.value
+            if generation == storageGeneration, busy == nil { storage = result }
+            measuringStorage = false
+        }
+    }
+
+    func trashStorage(_ item: StorageItem) {
+        let catalog = StorageCatalog(config: integration), registration = steamChoices
+        activity("Moving " + item.title + " to Trash…") {
+            let note = try await Task.detached { () throws -> String in
+                func requireIdle() throws {
+                    try requireSteamClosed()
+                    if let identifier = Bundle.main.bundleIdentifier,
+                       NSRunningApplication.runningApplications(withBundleIdentifier: identifier).contains(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }) {
+                        throw ManagerError("Close other copies of Steam Mac Manager before cleaning storage.")
+                    }
+                }
+                try catalog.moveToTrash(item, requireSteamQuit: requireIdle) {
+                    try files.trashItem(at: $0, resultingItemURL: nil)
+                }
+                let result = "Moved " + item.title + " to Trash. Finder can restore it until you empty the Trash."
+                if item.engine != nil, registration.enabled, registration.config.host == .manager {
+                    do {
+                        _ = try registration.sync(installProvider: true, requireSteamQuit: requireIdle)
+                        return result + " Steam compatibility choices have been refreshed."
+                    } catch {
+                        return result + " Quit Steam and choose Status → Sync Steam Compatibility Tools. " + error.localizedDescription
+                    }
+                }
+                return result
+            }.value
+            self.storage = await Task.detached { catalog.inventory() }.value
+            return note
         }
     }
 
@@ -445,10 +493,10 @@ final class Manager: ObservableObject {
 }
 
 enum Pane: String, CaseIterable, Identifiable {
-    case status = "Status", runtimes = "Runtimes", prefixes = "Prefixes"
+    case status = "Status", runtimes = "Runtimes", prefixes = "Prefixes", storage = "Storage"
     var id: Self { self }
     var icon: String {
-        switch self { case .status: return "gauge.with.dots.needle.50percent"; case .runtimes: return "shippingbox"; case .prefixes: return "folder" }
+        switch self { case .status: return "gauge.with.dots.needle.50percent"; case .runtimes: return "shippingbox"; case .prefixes: return "folder"; case .storage: return "internaldrive" }
     }
 }
 
@@ -493,6 +541,7 @@ struct ManagerWindow: View {
                     case .status: status
                     case .runtimes: catalog
                     case .prefixes: prefixList
+                    case .storage: StorageView(manager: manager)
                     }
                     if let busy = manager.busy {
                         HStack { ProgressView().controlSize(.small); Text(busy).foregroundStyle(.secondary) }
@@ -500,7 +549,9 @@ struct ManagerWindow: View {
                 }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
             }
             .navigationTitle((pane ?? .status).rawValue)
-            .toolbar { Button { manager.refresh() } label: { Label("Refresh local status", systemImage: "arrow.clockwise") } }
+            .toolbar { Button {
+                if pane == .storage { manager.scanStorage() } else { manager.refresh() }
+            } label: { Label("Refresh local status", systemImage: "arrow.clockwise") }.disabled(manager.busy != nil) }
         }
         .frame(minWidth: 700, minHeight: 430)
     }
@@ -777,6 +828,111 @@ struct ManagerWindow: View {
                 }.fixedSize().disabled(manager.busy != nil)
             }
         }.controlSize(.regular)
+    }
+}
+
+private struct StorageView: View {
+    @ObservedObject var manager: Manager
+    @State private var search = ""
+    @State private var removableOnly = false
+    @State private var selection: StorageItem?
+
+    private func rows(_ category: StorageCategory, in snapshot: StorageSnapshot) -> [StorageItem] {
+        snapshot.items.filter {
+            $0.category == category && (!removableOnly || $0.canTrash) &&
+            (search.isEmpty || ($0.title + " " + $0.detail + " " + $0.url.path).localizedCaseInsensitiveContains(search))
+        }.sorted { $0.bytes == $1.bytes ? $0.title.localizedStandardCompare($1.title) == .orderedAscending : $0.bytes > $1.bytes }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Review storage used by SMM and game prefixes across connected Steam libraries. Quit games and Steam before moving an item to Trash.").foregroundStyle(.secondary)
+            if manager.measuringStorage {
+                HStack { ProgressView().controlSize(.small); Text("Measuring storage…").foregroundStyle(.secondary) }
+            }
+            if let snapshot = manager.storage {
+                summary(snapshot)
+                HStack {
+                    TextField("Search games, runtimes or paths", text: $search).textFieldStyle(.roundedBorder)
+                    Toggle("Removable only", isOn: $removableOnly).toggleStyle(.checkbox)
+                }
+                ForEach(StorageCategory.allCases) { category in
+                    let items = rows(category, in: snapshot)
+                    if !items.isEmpty {
+                        GroupBox(category.rawValue) {
+                            LazyVStack(alignment: .leading, spacing: 12) {
+                                ForEach(items) { item in
+                                    StorageItemRow(item: item, busy: manager.busy != nil || manager.measuringStorage) { selection = item }
+                                    if item.id != items.last?.id { Divider() }
+                                }
+                            }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                if StorageCategory.allCases.allSatisfy({ rows($0, in: snapshot).isEmpty }) {
+                    Text("No items match this filter.").foregroundStyle(.secondary)
+                }
+                if !snapshot.notices.isEmpty {
+                    DisclosureGroup("Some locations could not be scanned") {
+                        ForEach(snapshot.notices, id: \.self) { Text($0).font(.caption).textSelection(.enabled) }
+                    }
+                }
+            } else if manager.busy == nil && !manager.measuringStorage {
+                Button("Measure Storage") { manager.scanStorage() }
+            }
+        }
+        .task { if manager.storage == nil && manager.busy == nil { manager.scanStorage() } }
+        .confirmationDialog("Move this item to Trash?", isPresented: Binding(get: { selection != nil }, set: { if !$0 { selection = nil } }), presenting: selection) { item in
+            Button("Move to Trash", role: .destructive) { selection = nil; manager.trashStorage(item) }
+            Button("Cancel", role: .cancel) { selection = nil }
+        } message: { item in
+            Text(item.title + " · " + item.sizeLabel + "\n" + item.url.path + "\n\n" +
+                 (item.category == .archives ? "This archive may contain older local saves. " : "") +
+                 "You can use Finder’s Put Back to restore it before emptying the Trash. Space is reclaimed when you empty the Trash.")
+        }
+    }
+
+    private func summary(_ snapshot: StorageSnapshot) -> some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 24) {
+                    VStack(alignment: .leading) {
+                        Text("Files measured").font(.caption).foregroundStyle(.secondary)
+                        Text(ByteCountFormatter.string(fromByteCount: snapshot.total, countStyle: .file)).font(.title2)
+                    }
+                    VStack(alignment: .leading) {
+                        Text("Available to move to Trash").font(.caption).foregroundStyle(.secondary)
+                        Text(ByteCountFormatter.string(fromByteCount: snapshot.removable, countStyle: .file)).font(.title2)
+                    }
+                    Spacer()
+                    Button("Refresh Storage") { manager.scanStorage() }.disabled(manager.busy != nil || manager.measuringStorage)
+                }
+                Text("Sizes count file contents, skip symbolic-link targets and may differ from space recovered on APFS. Shared files can appear in more than one item. Empty Finder’s Trash to free space.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+private struct StorageItemRow: View {
+    let item: StorageItem
+    let busy: Bool
+    let select: () -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(item.title).font(.headline)
+                Spacer()
+                Text(item.sizeLabel).monospacedDigit()
+            }
+            if !item.detail.isEmpty { Text(item.detail).font(.caption).foregroundStyle(.secondary) }
+            Text(item.url.path).font(.caption).foregroundStyle(.secondary).lineLimit(2).textSelection(.enabled)
+            if let reason = item.reason { Label(reason, systemImage: "lock").font(.caption).foregroundStyle(.secondary) }
+            HStack {
+                Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
+                Button("Move to Trash…", action: select).disabled(busy || !item.canTrash)
+            }.controlSize(.regular)
+        }
     }
 }
 

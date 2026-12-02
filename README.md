@@ -2,7 +2,7 @@
 
 # Steam Mac Manager
 
-**0.2.0 development:** all work for this version lives on `release/0.2.0` until release. The current stable download is 0.1.0. This branch adds SMM self-updates, diagnostic previews and prefixes grouped by game. [Development and publisher notes](docs/0.2.0-development.md)
+**0.2.0 development:** all work for this version lives on `release/0.2.0` until release. The current stable download is 0.1.0. This branch adds SMM self-updates, diagnostic previews, prefixes grouped by game and storage management. Development build kits are provided directly for testing. [Development and publisher notes](docs/0.2.0-development.md)
 
 Steam Mac Manager (SMM) brings Windows compatibility tools into the Mac Steam client. Install the tools in SMM, then choose a version and change settings in each game’s **Properties → Compatibility** page. Launch games from Steam and close SMM while you play.
 
@@ -92,6 +92,16 @@ For a failed launch, **Game State → Copy Switch Report** identifies the last m
 ## Restore your previous Steam setup
 
 Quit Steam and choose **Status → Restore Previous Steam Setup…**. SMM restores the backed-up launcher. You can then open Steam and select the appropriate tool for affected games. Game prefixes, saves and staged runtimes remain on disk.
+
+## Storage management
+
+Open **Storage** in 0.2.0 to measure cached downloads, runtime versions, game prefixes, shared saves and archived prefixes across connected Steam libraries. Search by game name, app ID, runtime or path. **Removable only** narrows the list to items available for cleanup.
+
+Finish Steam Cloud sync, quit games and Steam, then choose **Move to Trash…** for an item you no longer need. Confirm its name and path. An archived prefix may contain old local saves. SMM keeps active prefixes, shared-save history, a runtime selected by a game or Steam's default, and the version used by each **Latest** choice. CrossOver files shared with NotProton are shown for information and kept in place.
+
+Runtime cleanup refreshes SMM's Steam choices. To remove an old pinned runtime, select another tool for its games in Steam first, quit Steam and refresh Storage. Cached installers can be downloaded again. Finder's **Put Back** can restore a trashed item before you empty the Trash; after restoring a runtime, sync Steam compatibility tools again.
+
+Sizes estimate file contents and skip symbolic-link targets, including Wine's host-drive links. APFS sharing and compression can change the amount actually recovered. **Space is reclaimed only when you empty Finder's Trash.** User-created backups outside SMM's managed folders are not included.
 
 ## Build from source
 

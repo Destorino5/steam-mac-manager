@@ -96,7 +96,13 @@ struct SteamMigration {
 
     // Rewrite only the name value of a numeric CompatToolMapping entry.
     // The rest of the KeyValues document, including quotes and comments, is byte-preserved.
-    static func rewriteMappings(_ data: Data, _ replacements: [String: String]) throws -> Data {
+    static func mappedTools(_ data: Data) throws -> Set<String> {
+        var names = Set<String>()
+        _ = try rewriteMappings(data, [:], observe: { names.insert($0) })
+        return names
+    }
+
+    static func rewriteMappings(_ data: Data, _ replacements: [String: String], observe: ((String) -> Void)? = nil) throws -> Data {
         let bytes = Array(data)
         var i = bytes.starts(with: [0xef, 0xbb, 0xbf]) ? 3 : 0, stack = [String](), key: String?, changes = [(Range<Int>, [UInt8])]()
         func invalid() -> ManagerError { ManagerError("Steam’s config.vdf could not be parsed. Its contents were kept.") }
@@ -133,9 +139,9 @@ struct SteamMigration {
             let word = String(decoding: bytes[range], as: UTF8.self)
             if let field = key {
                 if field.lowercased() == "name", stack.count >= 2, stack[stack.count-2] == "compattoolmapping",
-                   let app = stack.last, !app.isEmpty, app.utf8.allSatisfy({ (48...57).contains($0) }),
-                   let next = replacements[word], word != next {
-                    changes.append((range, Array(next.utf8)))
+                   let app = stack.last, !app.isEmpty, app.utf8.allSatisfy({ (48...57).contains($0) }) {
+                    observe?(word)
+                    if let next = replacements[word], word != next { changes.append((range, Array(next.utf8))) }
                 }
                 key = nil
             } else { key = word }

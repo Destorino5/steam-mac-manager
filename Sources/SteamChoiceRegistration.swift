@@ -212,7 +212,7 @@ struct SteamChoiceRegistration {
             }
             try CrossOverRelease.installLauncher(provider.payload.appendingPathComponent("crossover-run"), in: config.support)
             if offered.contains(where: { !$0.engine.isCrossOver }) { try config.installPanel() }
-            let disabled = try existing().filter { ($0.lastPathComponent.hasPrefix("smm-proton-bridgeplay-") || $0.lastPathComponent.hasPrefix("smm-proton-protium-")) && !ids.contains($0.lastPathComponent) }
+            let disabled = try existing().filter { ($0.lastPathComponent.hasPrefix("smm-proton-bridgeplay-") || $0.lastPathComponent.hasPrefix("smm-proton-protium-") || $0.lastPathComponent.hasPrefix("smm-proton-hadron-")) && !ids.contains($0.lastPathComponent) }
             try SaveLocations.install(from: config.resources, in: config.support)
             try publish(offered, retire: disabled)
             try storeInventory(current: ready)
