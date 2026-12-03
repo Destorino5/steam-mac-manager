@@ -1,11 +1,32 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Publisher template: replace with the exact signed release feed after
-     publishing its matching app archive. Never edit a feed after signing. -->
-<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
   <channel>
     <title>Steam Mac Manager updates</title>
     <link>https://github.com/Destorino5/steam-mac-manager/releases</link>
     <description>Stable and optional preview releases of Steam Mac Manager.</description>
     <language>en</language>
+    <item>
+      <title>Steam Mac Manager 0.2.0</title>
+      <pubDate>Thu, 03 Dec 2026 07:12:06 +0000</pubDate>
+      <sparkle:version>200100</sparkle:version>
+      <sparkle:shortVersionString>0.2.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description>&lt;h2&gt;Steam Mac Manager 0.2.0&lt;/h2&gt;
+&lt;ul&gt;
+  &lt;li&gt;Prefixes are grouped by game, with name and app ID search, library filtering and an expandable list of archived prefixes.&lt;/li&gt;
+  &lt;li&gt;Preview, edit, copy or save diagnostic reports with personal paths removed. The Status page checks whether Steam integration needs refreshing.&lt;/li&gt;
+  &lt;li&gt;Storage shows file usage across Steam libraries and offers guarded cleanup of cached installers, unused runtime versions and completed prefix archives through Finder's Trash.&lt;/li&gt;
+  &lt;li&gt;Signed SMM updates support automatic checks, optional downloads and preview releases. Installation waits for active SMM operations to finish.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;Upgrading from 0.1.0 requires downloading and installing the app manually. Later releases can use the signed updater. Existing runtime choices, prefixes and save-sharing settings are retained.&lt;/p&gt;
+&lt;p&gt;The app remains ad-hoc signed. If macOS blocks it, open System Settings → Privacy &amp;amp; Security → Open Anyway. No Apple Developer membership is required.&lt;/p&gt;
+&lt;p&gt;&lt;a href="https://github.com/Destorino5/steam-mac-manager/releases/tag/v0.2.0"&gt;Open release page&lt;/a&gt;&lt;/p&gt;</description>
+      <link>https://github.com/Destorino5/steam-mac-manager/releases/tag/v0.2.0</link>
+      <enclosure url="https://github.com/Destorino5/steam-mac-manager/releases/download/v0.2.0/SteamMacManager-0.2.0-arm64.zip" length="6009030" type="application/octet-stream" sparkle:edSignature="aMA/s3hbODSEN72hY6KVTaKMjoEhPm4+Eof7iDYHTMzYFOGyfQRI2QzQM84HbrAO4FCiGcHYQ3svOsINLpJnCA=="></enclosure>
+    </item>
   </channel>
-</rss>
+</rss><!-- sparkle-signatures:
+edSignature: Z+ZRbpuDNJ+mJ2EJNc0nLnnbw9RCvi2U/EfY6dGaJTsVN+ZnL5r8STWO6CFbeeI3bZEuZ4k9IY3tOx3eKd3hCw==
+length: 2649
+-->
