@@ -1,5 +1,6 @@
 import base64
 import importlib.util
+import hashlib
 from pathlib import Path
 import plistlib
 import tempfile
@@ -18,6 +19,7 @@ def module(name):
 
 metadata = module("write-app-info")
 updates = module("prepare-update")
+signing_kit = module("make-signing-kit")
 
 
 class UpdatePackagingTests(unittest.TestCase):
@@ -89,6 +91,43 @@ class UpdatePackagingTests(unittest.TestCase):
         archive.rename(wrong)
         with self.assertRaises(ValueError):
             updates.prepare(wrong, self.key, self.signature, self.feed)
+
+    def test_stable_feed_has_no_preview_channel(self):
+        (self.root / "VERSION").write_text("0.2.0")
+        (self.root / "BUILD_NUMBER").write_text("200100")
+        (self.root / "updates/public-key.txt").write_text(self.key)
+        archive = self.archive(metadata.metadata(self.root))
+        item = updates.prepare(archive, self.key, self.signature, self.feed).getroot().find("channel/item")
+        ns = "{" + updates.SPARKLE + "}"
+        self.assertIsNone(item.find(ns + "channel"))
+        self.assertEqual(item.findtext(ns + "version"), "200100")
+        self.assertTrue(item.find("enclosure").get("url").endswith("/v0.2.0/" + archive.name))
+
+    def test_signing_kit_rejects_changed_bytes_and_wrong_build(self):
+        (self.root / "VERSION").write_text("0.2.0")
+        (self.root / "BUILD_NUMBER").write_text("200100")
+        (self.root / "updates/public-key.txt").write_text(self.key)
+        info = metadata.metadata(self.root)
+        archive = self.archive(info)
+        checksum = archive.with_suffix(".zip.sha256")
+        def record_checksum():
+            checksum.write_text(hashlib.sha256(archive.read_bytes()).hexdigest() + "  " + archive.name + "\n")
+        record_checksum()
+        self.assertEqual(signing_kit.validate_archive(self.root, archive), ("0.2.0", checksum))
+        archive.write_bytes(archive.read_bytes() + b"changed")
+        with self.assertRaises(ValueError):
+            signing_kit.validate_archive(self.root, archive)
+        info["CFBundleVersion"] = "200004"
+        archive = self.archive(info)
+        record_checksum()
+        with self.assertRaises(ValueError):
+            signing_kit.validate_archive(self.root, archive)
+        info["CFBundleVersion"] = "200100"
+        info["SUFeedURL"] = info["SUFeedURL"].replace("/main/", "/release/0.2.0/")
+        archive = self.archive(info)
+        record_checksum()
+        with self.assertRaises(ValueError):
+            signing_kit.validate_archive(self.root, archive)
 
 
 if __name__ == "__main__":

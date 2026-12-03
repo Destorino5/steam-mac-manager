@@ -2,8 +2,6 @@
 
 # Steam Mac Manager
 
-**0.2.0 development:** all work for this version lives on `release/0.2.0` until release. The current stable download is 0.1.0. This branch adds SMM self-updates, diagnostic previews, prefixes grouped by game and storage management. Development build kits are provided directly for testing. [Development and publisher notes](docs/0.2.0-development.md)
-
 Steam Mac Manager (SMM) brings Windows compatibility tools into the Mac Steam client. Install the tools in SMM, then choose a version and change settings in each game’s **Properties → Compatibility** page. Launch games from Steam and close SMM while you play.
 
 SMM supports **Protium**, **Hadron**, **Bridgeplay WineCX** and **CrossOver via NotProton**. You can keep multiple runtime versions, pin a game to a working build, follow the latest installed version, share local saves between tools and recover an earlier game prefix.
@@ -19,7 +17,7 @@ Protium, Hadron and Bridgeplay WineCX provide free runtime choices. The CrossOve
 
 ## Installation
 
-1. Download **SteamMacManager-0.1.0-arm64.zip** from the release page. Extract the ZIP and drag **Steam Mac Manager.app** into **Applications**. [Download Steam Mac Manager](https://github.com/Destorino5/steam-mac-manager/releases/latest)
+1. Download the **arm64 app ZIP** from the latest release page. Extract the ZIP and drag **Steam Mac Manager.app** into **Applications**. [Download Steam Mac Manager](https://github.com/Destorino5/steam-mac-manager/releases/latest)
 2. Open **Steam Mac Manager.app** once. This app is distributed with an ad-hoc signature and requires macOS approval.
 3. If macOS blocks opening it, dismiss the alert and open **System Settings → Privacy & Security**. Scroll to **Security** and click **Open Anyway** beside the message about Steam Mac Manager.
 4. Authenticate when asked, then confirm **Open**. Only approve the app you downloaded from this repository. [Apple’s instructions for opening downloaded apps](https://support.apple.com/en-gb/102445)
@@ -51,7 +49,7 @@ Steam’s **Launch Options** can stay empty unless a game needs specific argumen
 
 ## Updates
 
-In 0.2.0, **Status → Steam Mac Manager updates** controls updates to SMM itself. Choose automatic checks, optional automatic downloads and whether to include preview releases. The app menu also offers **Check for SMM Updates…**. Signed updates wait for active SMM operations to finish. A development build without the publisher's update key offers the releases page instead.
+**Status → Steam Mac Manager updates** controls updates to SMM itself. Choose automatic checks, optional automatic downloads and whether to include preview releases. The app menu also offers **Check for SMM Updates…**. Signed updates wait for active SMM operations to finish. Update signing is separate from Apple notarization; the initial macOS approval above still applies.
 
 SMM updates and runtime updates have separate controls. If updated components need registering in Steam, the Status page explains when to quit Steam and sync them. The first upgrade from 0.1.0 requires downloading the new app manually.
 
@@ -67,7 +65,7 @@ If new choices are missing from Steam, quit Steam, choose **Status → Sync Stea
 
 A **prefix** holds a game’s Windows environment, registry, settings and local files. Use **Reveal** to open a prefix in Finder or **Back Up…** to copy it to a folder you choose. Finish Steam Cloud sync and quit the game and Steam before managing these files.
 
-In 0.2.0, the page groups prefixes by game name from Steam's local manifests. Search by name or app ID and filter by Steam library. The same app in different libraries stays separate. Expand **Archived prefixes** under a game to access its previous copies. Games without an available manifest keep their app ID as the title.
+The page groups prefixes by game name from Steam's local manifests. Search by name or app ID and filter by Steam library. The same app in different libraries stays separate. Expand **Archived prefixes** under a game to access its previous copies. Games without an available manifest keep their app ID as the title.
 
 Use **Diagnostics…** on a game, or **Status → Preview Diagnostic Report…**, to review and edit a report before copying or saving it. Reports contain versions, integration health and selected launch outcomes. Personal paths are replaced. Complete logs, save contents and environment variables are excluded, and SMM never uploads a report automatically.
 
@@ -95,7 +93,7 @@ Quit Steam and choose **Status → Restore Previous Steam Setup…**. SMM restor
 
 ## Storage management
 
-Open **Storage** in 0.2.0 to measure cached downloads, runtime versions, game prefixes, shared saves and archived prefixes across connected Steam libraries. Search by game name, app ID, runtime or path. **Removable only** narrows the list to items available for cleanup.
+Open **Storage** to measure cached downloads, runtime versions, game prefixes, shared saves and archived prefixes across connected Steam libraries. Search by game name, app ID, runtime or path. **Removable only** narrows the list to items available for cleanup.
 
 Finish Steam Cloud sync, quit games and Steam, then choose **Move to Trash…** for an item you no longer need. Confirm its name and path. An archived prefix may contain old local saves. SMM keeps active prefixes, shared-save history, a runtime selected by a game or Steam's default, and the version used by each **Latest** choice. CrossOver files shared with NotProton are shown for information and kept in place.
 
@@ -118,6 +116,6 @@ A **MacBuildKit.zip** contains the provider and helper build inputs. Extract the
 | [NotProton](https://github.com/NotProtonNot/NotProton) | NotProtonNot and contributors provide the CrossOver game launcher, runtime integration and the upstream Steam compatibility component adapted by SMM. [CrossOver by CodeWeavers](https://www.codeweavers.com/crossover) |
 | [Bridgeplay](https://github.com/raymondchins/Bridgeplay) | raymondchins and contributors provide the WineCX integration and launcher. [WineCX](https://github.com/dappermint/winecx-gptk) |
 | [Ludusavi Manifest](https://github.com/mtkennerly/ludusavi-manifest) | Matthew Kennerly and PCGamingWiki contributors provide the Windows save-location data. |
-| [Sparkle](https://sparkle-project.org/) | Sparkle contributors provide the signed app-update framework used from SMM 0.2.0. |
+| [Sparkle](https://sparkle-project.org/) | Sparkle contributors provide the signed app-update framework used by SMM. |
 
 SMM is an independent project. Steam is a trademark of Valve. Mac and macOS are trademarks of Apple. Corresponding source and notices for bundled components and helpers ship inside the app. [Component notices and build instructions](Provider/NOTICE.md)

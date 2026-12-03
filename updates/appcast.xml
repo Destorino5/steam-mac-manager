@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Publisher template: alpha downloads were withdrawn after testing.
-     Sign the next release feed before activating updates again. -->
+<!-- Publisher template: replace with the exact signed release feed after
+     publishing its matching app archive. Never edit a feed after signing. -->
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
     <title>Steam Mac Manager updates</title>
