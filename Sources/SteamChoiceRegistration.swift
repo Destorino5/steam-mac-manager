@@ -8,6 +8,33 @@ struct SteamChoiceRegistration {
     private var marker: URL { config.support.appendingPathComponent("Steam Mac Manager/per-game-tools") }
     var enabled: Bool { (try? String(contentsOf: marker, encoding: .utf8)) == "1\n" }
 
+    // Read-only check used after an SMM update; normal sync retains all ownership checks.
+    func refreshReason() throws -> String? {
+        let hint = "Quit Steam and choose Sync Steam Compatibility Tools."
+        guard enabled else { return hint }
+        let folders = try existing()
+        let records = try folders.map { try Receipt.read($0, verify: true) }
+        let expected = try Set(desired().map(\.id))
+        guard expected.isSubset(of: Set(records.map { $0.choice.id })) else { return "Some staged runtimes are missing from Steam. " + hint }
+        let runHash = try Release.digest(binary)
+        let adapterHash = try Release.digest(config.resources.appendingPathComponent("tool/run"))
+        let manifestHash = try Release.digest(config.resources.appendingPathComponent("tool/toolmanifest.vdf"))
+        for record in records {
+            if record.hashes["run"] != runHash || record.hashes["toolmanifest.vdf"] != manifestHash ||
+                (record.choice.engine == .hadron && record.hashes["hadron-adapter"] != adapterHash) {
+                return "The registered game launchers differ from this SMM build. " + hint
+            }
+        }
+        if records.contains(where: { !$0.choice.engine.isCrossOver }),
+           try config.panelData() != Data(contentsOf: config.pluginSource) {
+            return "The per-game settings panel needs refreshing. " + hint
+        }
+        if !files.fileExists(atPath: SaveLocations.registrationMarker(config.support).path) {
+            return "The save-sharing components need refreshing. " + hint
+        }
+        return nil
+    }
+
     struct Receipt: Codable, Equatable {
         let choice: SteamChoice
         let hashes: [String: String]
@@ -185,7 +212,7 @@ struct SteamChoiceRegistration {
             }
             try CrossOverRelease.installLauncher(provider.payload.appendingPathComponent("crossover-run"), in: config.support)
             if offered.contains(where: { !$0.engine.isCrossOver }) { try config.installPanel() }
-            let disabled = try existing().filter { ($0.lastPathComponent.hasPrefix("smm-proton-bridgeplay-") || $0.lastPathComponent.hasPrefix("smm-proton-protium-")) && !ids.contains($0.lastPathComponent) }
+            let disabled = try existing().filter { ($0.lastPathComponent.hasPrefix("smm-proton-bridgeplay-") || $0.lastPathComponent.hasPrefix("smm-proton-protium-") || $0.lastPathComponent.hasPrefix("smm-proton-hadron-")) && !ids.contains($0.lastPathComponent) }
             try SaveLocations.install(from: config.resources, in: config.support)
             try publish(offered, retire: disabled)
             try storeInventory(current: ready)

@@ -17,7 +17,7 @@ Protium, Hadron and Bridgeplay WineCX provide free runtime choices. The CrossOve
 
 ## Installation
 
-1. Download **SteamMacManager-0.1.0-arm64.zip** from the release page. Extract the ZIP and drag **Steam Mac Manager.app** into **Applications**. [Download Steam Mac Manager](https://github.com/Destorino5/steam-mac-manager/releases/latest)
+1. Download the **arm64 app ZIP** from the latest release page. Extract the ZIP and drag **Steam Mac Manager.app** into **Applications**. [Download Steam Mac Manager](https://github.com/Destorino5/steam-mac-manager/releases/latest)
 2. Open **Steam Mac Manager.app** once. This app is distributed with an ad-hoc signature and requires macOS approval.
 3. If macOS blocks opening it, dismiss the alert and open **System Settings → Privacy & Security**. Scroll to **Security** and click **Open Anyway** beside the message about Steam Mac Manager.
 4. Authenticate when asked, then confirm **Open**. Only approve the app you downloaded from this repository. [Apple’s instructions for opening downloaded apps](https://support.apple.com/en-gb/102445)
@@ -49,6 +49,10 @@ Steam’s **Launch Options** can stay empty unless a game needs specific argumen
 
 ## Updates
 
+**Status → Steam Mac Manager updates** controls updates to SMM itself. Choose automatic checks, optional automatic downloads and whether to include preview releases. The app menu also offers **Check for SMM Updates…**. Signed updates wait for active SMM operations to finish. Update signing is separate from Apple notarization; the initial macOS approval above still applies.
+
+SMM updates and runtime updates have separate controls. If updated components need registering in Steam, the Status page explains when to quit Steam and sync them. The first upgrade from 0.1.0 requires downloading the new app manually.
+
 SMM checks upstream releases at startup. Use **Runtimes → Check for Updates** to refresh the list and **Download Updates** to fetch available updates. **Stage Release…** lets you keep selected Hadron and Protium versions side by side.
 
 The **CrossOver via NotProton** card shows the prepared integration version and the latest upstream version. **Prepare Components** obtains compatible NotProton runner files, including before your first CrossOver import. If the latest upstream interface changes, SMM can retain an earlier compatible runner. Import a newly activated CrossOver app to add a CodeWeavers update.
@@ -59,7 +63,11 @@ If new choices are missing from Steam, quit Steam, choose **Status → Sync Stea
 
 ## Saves and game prefixes
 
-A **prefix** holds a game’s Windows environment, registry, settings and local files. The **Prefixes** page lists them by Steam app ID. Use **Reveal** to open a prefix in Finder or **Back Up…** to copy it to a folder you choose. Finish Steam Cloud sync and quit the game and Steam before managing these files.
+A **prefix** holds a game’s Windows environment, registry, settings and local files. Use **Reveal** to open a prefix in Finder or **Back Up…** to copy it to a folder you choose. Finish Steam Cloud sync and quit the game and Steam before managing these files.
+
+The page groups prefixes by game name from Steam's local manifests. Search by name or app ID and filter by Steam library. The same app in different libraries stays separate. Expand **Archived prefixes** under a game to access its previous copies. Games without an available manifest keep their app ID as the title.
+
+Use **Diagnostics…** on a game, or **Status → Preview Diagnostic Report…**, to review and edit a report before copying or saving it. Reports contain versions, integration health and selected launch outcomes. Personal paths are replaced. Complete logs, save contents and environment variables are excluded, and SMM never uploads a report automatically.
 
 **Local save sharing starts enabled.** Launch the tool with the progress you want first and quit the game normally. SMM transfers recognised local save files to the next managed tool before the game opens. Steam Cloud operates separately and depends on the game.
 
@@ -83,6 +91,16 @@ For a failed launch, **Game State → Copy Switch Report** identifies the last m
 
 Quit Steam and choose **Status → Restore Previous Steam Setup…**. SMM restores the backed-up launcher. You can then open Steam and select the appropriate tool for affected games. Game prefixes, saves and staged runtimes remain on disk.
 
+## Storage management
+
+Open **Storage** to measure cached downloads, runtime versions, game prefixes, shared saves and archived prefixes across connected Steam libraries. Search by game name, app ID, runtime or path. **Removable only** narrows the list to items available for cleanup.
+
+Finish Steam Cloud sync, quit games and Steam, then choose **Move to Trash…** for an item you no longer need. Confirm its name and path. An archived prefix may contain old local saves. SMM keeps active prefixes, shared-save history, a runtime selected by a game or Steam's default, and the version used by each **Latest** choice. CrossOver files shared with NotProton are shown for information and kept in place.
+
+Runtime cleanup refreshes SMM's Steam choices. To remove an old pinned runtime, select another tool for its games in Steam first, quit Steam and refresh Storage. Cached installers can be downloaded again. Finder's **Put Back** can restore a trashed item before you empty the Trash; after restoring a runtime, sync Steam compatibility tools again.
+
+Sizes estimate file contents and skip symbolic-link targets, including Wine's host-drive links. APFS sharing and compression can change the amount actually recovered. **Space is reclaimed only when you empty Finder's Trash.** User-created backups outside SMM's managed folders are not included.
+
 ## Build from source
 
 On an Apple Silicon Mac, install Apple’s Command Line Tools for Xcode, Git and CMake. Run `sh scripts/package.sh` from the repository root. The compiled app ZIP and its SHA-256 checksum appear in `dist/`.
@@ -98,5 +116,6 @@ A **MacBuildKit.zip** contains the provider and helper build inputs. Extract the
 | [NotProton](https://github.com/NotProtonNot/NotProton) | NotProtonNot and contributors provide the CrossOver game launcher, runtime integration and the upstream Steam compatibility component adapted by SMM. [CrossOver by CodeWeavers](https://www.codeweavers.com/crossover) |
 | [Bridgeplay](https://github.com/raymondchins/Bridgeplay) | raymondchins and contributors provide the WineCX integration and launcher. [WineCX](https://github.com/dappermint/winecx-gptk) |
 | [Ludusavi Manifest](https://github.com/mtkennerly/ludusavi-manifest) | Matthew Kennerly and PCGamingWiki contributors provide the Windows save-location data. |
+| [Sparkle](https://sparkle-project.org/) | Sparkle contributors provide the signed app-update framework used by SMM. |
 
 SMM is an independent project. Steam is a trademark of Valve. Mac and macOS are trademarks of Apple. Corresponding source and notices for bundled components and helpers ship inside the app. [Component notices and build instructions](Provider/NOTICE.md)

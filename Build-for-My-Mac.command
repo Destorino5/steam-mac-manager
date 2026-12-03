@@ -20,6 +20,7 @@ echo "Checking save handover and archive recovery in temporary test prefixes…"
 xcrun swiftc -D SMM_CHECK_LOCAL_SAVES -swift-version 5 -parse-as-library "${sources[@]}" \
     tests/{CoreChecks,HoloCureSaveChecks,LocalSaveChecks}.swift -o "$work/check-local-saves"
 "$work/check-local-saves"
+bash tests/test-manager-features.sh
 if [[ -f .build/provider-input.tar.gz ]]; then
     echo "Building the Steam compatibility panel for this Mac…"
     sh scripts/rebuild-kit-provider.sh

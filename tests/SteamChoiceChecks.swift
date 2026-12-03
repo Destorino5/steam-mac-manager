@@ -117,6 +117,14 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     }
     try hadron(hadronPrefix + first, gameA, first)
     try hadron(latest, gameB, second)
+    let oldRuntime = support.appendingPathComponent("Steam Mac Manager/Hadron/Builds/" + first)
+    let parkedRuntime = support.appendingPathComponent("Parked Hadron fixture")
+    try files.moveItem(at: oldRuntime, to: parkedRuntime)
+    _ = try registration.sync {}
+    try check(!files.fileExists(atPath: tools.appendingPathComponent(hadronPrefix + first).path) &&
+              files.fileExists(atPath: tools.appendingPathComponent(latest).path), "sync retires a removed Hadron pin and retains Latest")
+    try files.moveItem(at: parkedRuntime, to: oldRuntime)
+    _ = try registration.sync {}
     try cross("fex-preview-" + fx, fx, "fex")
     try cross("rosetta-preview-" + fx, fx, "rosetta")
     try cross("rosetta-stable-" + stable, stable, "rosetta")

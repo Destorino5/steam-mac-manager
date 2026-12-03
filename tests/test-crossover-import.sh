@@ -32,6 +32,16 @@ echo 'PASS released CrossOver prefix prompt, cancel, open SMM and optional conti
 if [ "$(uname)" = Darwin ]; then
     /usr/bin/ditto -xk "dist/SteamMacManager-$(cat VERSION)-arm64.zip" "$tmp"
     tool="$tmp/Steam Mac Manager.app/Contents/Helpers/CrossOverImporter"
+    /usr/bin/lipo "$tool" -verify_arch arm64
+    /usr/bin/codesign --verify --strict "$tool"
+    if [ "$(uname -m)" != arm64 ]; then
+        # Keep the distributed arm64 helper intact. Execute the same selected
+        # sources natively only inside this disposable extracted app.
+        xcrun swiftc -swift-version 5 -enable-bare-slash-regex -parse-as-library \
+            .build/crossover-import-source/selected/*.swift -o "$tool"
+        /usr/bin/codesign --force --sign - "$tool"
+        echo 'Intel runner: packaged arm64 helper verified; exercising identical importer sources natively'
+    fi
     "$tool" check-package "$zip"
     python3 tests/notproton-update-fixtures.py "$zip" "$tmp"
     test_tool="$tmp/Steam Mac Manager.app/Contents/Helpers/ComponentPackageChecks"
@@ -46,5 +56,5 @@ if [ "$(uname)" = Darwin ]; then
     if "$tool" check-package "$tmp/bad.zip"; then exit 1; fi
     mkdir "$tmp/Unknown.app"
     if "$tool" check-app "$tmp/Unknown.app"; then exit 1; fi
-    echo 'PASS native packaged importer, verified public components, corrupt ZIP and unknown app refusals'
+    echo 'PASS importer, verified public components, corrupt ZIP and unknown app refusals'
 fi

@@ -7,9 +7,13 @@ mkdir -p dist .build
 work=$(mktemp -d "$PWD/.build/package.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 app="$work/Steam Mac Manager.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Helpers"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Helpers" "$app/Contents/Frameworks"
+sh scripts/prepare-sparkle.sh
+/usr/bin/ditto .build/sparkle/Sparkle.framework "$app/Contents/Frameworks/Sparkle.framework"
+cp .build/sparkle/LICENSE "$app/Contents/Resources/Sparkle-LICENSE.txt"
 sh scripts/build-fex-runner.sh "$app/Contents/Helpers/FEXRunner"
-xcrun swiftc -swift-version 5 -O -parse-as-library -target arm64-apple-macos14.0 Sources/*.swift -o "$app/Contents/MacOS/SteamMacManager"
+xcrun swiftc -swift-version 5 -O -parse-as-library -target arm64-apple-macos14.0 -F .build/sparkle -framework Sparkle \
+    -Xlinker -rpath -Xlinker @executable_path/../Frameworks Sources/*.swift -o "$app/Contents/MacOS/SteamMacManager"
 iconset="$work/SteamMacManager.iconset"
 mkdir "$iconset"
 for points in 16 32 128 256 512; do
@@ -41,20 +45,7 @@ cp Provider/crossover-prefix.patch Provider/NOTICE.md "$adapter/"
 xcrun clang -arch arm64 -mmacosx-version-min=14.0 -O2 -Wall -Wextra -Werror Helpers/HadronEntry.c Helpers/ManagedChild.c -o "$app/Contents/Resources/adapter/hadron-entry"
 /usr/bin/codesign --force --sign - "$app/Contents/Resources/adapter/hadron-entry"
 /usr/bin/codesign --verify --strict "$app/Contents/Resources/adapter/hadron-entry"
-cat > "$app/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>io.github.destorino5.SteamMacManager</string>
-<key>CFBundleName</key><string>Steam Mac Manager</string>
-<key>CFBundleIconFile</key><string>SteamMacManager.icns</string>
-<key>CFBundleExecutable</key><string>SteamMacManager</string>
-<key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>${version%%-*}</string>
-<key>CFBundleVersion</key><string>1</string>
-<key>LSMinimumSystemVersion</key><string>14.0</string>
-<key>NSHighResolutionCapable</key><true/>
-</dict></plist>
-PLIST
+python3 scripts/write-app-info.py "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 icon=$(plutil -extract CFBundleIconFile raw "$app/Contents/Info.plist")
 /usr/bin/iconutil -c iconset "$app/Contents/Resources/$icon" -o "$work/verify.iconset"

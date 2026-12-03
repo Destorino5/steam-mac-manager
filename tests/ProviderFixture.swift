@@ -51,7 +51,12 @@ func testValveLauncher(_ root: URL) throws {
         let stockLib = config.notProtonApp.appendingPathComponent("Contents/Resources/NotProtonApp_NotProtonApp.bundle/Contents/Resources/payload/notproton.dylib")
         if try DefaultState.type(stockLib) == nil {
             try files.createDirectory(at: stockLib.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try files.copyItem(at: disk.appendingPathComponent(".build/hadron-entry"), to: stockLib)
+            // Host detection deliberately fingerprints the arm64 slice, even when
+            // the test executable runs on an Intel build runner.
+            let stub = root.appendingPathComponent("stock-provider.c")
+            try Data("int smm_stock_provider_fixture(void) { return 0; }\n".utf8).write(to: stub)
+            try runProcess("/usr/bin/xcrun", ["clang", "-arch", "arm64", "-dynamiclib", stub.path, "-o", stockLib.path])
+            try runProcess("/usr/bin/codesign", ["--force", "--sign", "-", stockLib.path])
         }
         try files.removeItem(at: liveLib)
         try files.copyItem(at: stockLib, to: liveLib)
