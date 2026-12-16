@@ -1,7 +1,7 @@
 name: Build and test Mac manager
 on:
   push:
-    branches: [main, release/0.2.0]
+    branches: [main, release/0.3.0]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -16,7 +16,7 @@ on:
         default: xcode-27
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/release/0.2.0' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/release/0.3.0' }}
 permissions:
   contents: read
 jobs:
@@ -29,6 +29,11 @@ jobs:
           persist-credentials: false
       - name: Verify grouping, diagnostics, guarded storage cleanup and update metadata
         run: bash tests/test-manager-features.sh
+      - name: Check the pinned CrossOver importer compiles with this SDK
+        run: |
+          sh scripts/prepare-provider.sh --fixtures
+          sh scripts/build-crossover-importer.sh .build/CrossOverImporter --sources
+          xcrun swiftc -swift-version 5 -enable-bare-slash-regex -parse-as-library -typecheck .build/crossover-import-source/selected/*.swift
       - name: Compile the app with the pinned Sparkle framework
         run: |
           sh scripts/prepare-sparkle.sh
@@ -67,6 +72,7 @@ jobs:
         run: |
           np=.build/steam-provider-source
           python3 "$np/dylib/embed_script.py" "$np/dylib/feats/compat_run.sh" .build/compat_run.h RUN_SCRIPT
+          python3 "$np/dylib/embed_script.py" "$np/dylib/feats/native_run.sh" .build/native_run.h NATIVE_RUN_SCRIPT
           xcrun clang -std=c17 -I"$np" -I"$np/dylib" -I.build tests/steam-tool-inventory.c -o .build/steam-tool-inventory
           sh scripts/build-fex-runner.sh .build/fex-runner native
           xcrun clang -Wall -Wextra -Werror -O2 Helpers/HadronEntry.c Helpers/ManagedChild.c -o .build/hadron-entry
@@ -102,7 +108,9 @@ jobs:
           if-no-files-found: error
           path: dist/*
   draft-release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Stage a private candidate from the exact tested ZIP. Keep its target on
+    # main so the final release can use the merged source without the branch notes.
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release/0.3.0')
     needs: [manager-features, mac]
     runs-on: ubuntu-latest
     permissions:
@@ -135,8 +143,13 @@ jobs:
           app="dist/SteamMacManager-$version-arm64.zip"
           kit="dist/SteamMacManager-$version-MacBuildKit.zip"
           (cd dist && sha256sum -c "${app##*/}.sha256" "${kit##*/}.sha256")
+          target="$GITHUB_SHA"
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            [[ "$GITHUB_REF" == "refs/heads/release/$version" ]] || exit 1
+            target=main
+          fi
           gh release create "$tag" "$app" "$app.sha256" "$kit" "$kit.sha256" \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+            --repo "$GITHUB_REPOSITORY" --target "$target" --draft \
             --title "Steam Mac Manager $version" --notes-file updates/release-notes.md
           echo "Prepared draft $tag. Publishing and feed activation await the maintainer's update signature." >> "$GITHUB_STEP_SUMMARY"
   official-images:

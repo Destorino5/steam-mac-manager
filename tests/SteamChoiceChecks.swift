@@ -223,14 +223,17 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     try check(!files.fileExists(atPath: config.tool.path), "no global runtime entry")
 
     // Independent dates per translator. A numeric stable version never enters either preview family.
-    let newer = "27.0.0.40900-fex"
-    try deploy("notproton-new", newer, "fex", "CrossOver 2026 11 25-ARM64 - FEX")
+    let newer = "27.0.0.41428-fex"
+    try deploy("notproton-fex-41428", newer, "fex", "CrossOver 2026 12 11-ARM64 - FEX")
     try deploy("notproton-x86", "27.0.0.41303", "rosetta", "CrossOver 2026 11 11-X86 - Rosetta")
     try deploy("notproton-stable10", "26.10.0.5", "rosetta", "CrossOver 26.10")
     try deploy("notproton-stable9", "26.9.0.90", "rosetta", "CrossOver 26.9")
     try cross("fex-preview-latest", newer, "fex")
     try cross("rosetta-preview-latest", fx, "rosetta")
     try cross("rosetta-stable-latest", "26.10.0.5", "rosetta")
+    try deploy("notproton-fex-rosetta-41428", newer, "rosetta", "CrossOver 2026 12 11-ARM64 - Rosetta")
+    try deploy("notproton-preview-41428", "27.0.0.41428", "rosetta", "CrossOver 2026 12 11-X86 - Rosetta")
+    try cross("rosetta-preview-latest", newer, "rosetta")
     try cross("fex-preview-" + fx, fx, "fex")
     try check(!files.fileExists(atPath: tools.appendingPathComponent("smm-proton-cx-fex-stable-latest").path), "stable FEX absent before deployment")
     try deploy("notproton-stable-fex", "27.1.0.5", "fex", "CrossOver 27.1 - FEX")
@@ -244,6 +247,9 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     try checkPanelInventory(registration.desired())
     try cross("fex-stable-latest", "27.1.0.5", "fex")
     try cross("fex-stable-27.1.0.5", "27.1.0.5", "fex")
+    try cross("fex-preview-" + newer, newer, "fex")
+    try cross("rosetta-preview-" + newer, newer, "rosetta")
+    try cross("rosetta-preview-27.0.0.41428", "27.0.0.41428", "rosetta")
     try cross("rosetta-preview-27.0.0.41303", "27.0.0.41303", "rosetta")
     let panelDir = tools.appendingPathComponent("smm-proton-cx-fex-preview-latest")
     try check(try String(contentsOf: panelDir.appendingPathComponent("build"), encoding: .utf8) == newer + "\n", "Latest panel metadata updated on sync")

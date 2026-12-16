@@ -47,17 +47,39 @@ enum CrossOverImporter {
         }.sorted()
     }
 
-    static func stageSupport(payload: URL, to staged: URL, existing: URL = SupportPaths.bridge,
+    static var runtime: URL { SupportPaths.applicationSupport.appending(path: NotProtonComponents.runtime) }
+
+    // Only accept the exact 0.2.0 bridge alongside an older verified deployment.
+    // Unknown files or mixed generations never qualify for this exception.
+    static func previousBridge(_ bridge: URL) -> Bool {
+        let known = [
+            "aarch64-unix-lsteamclient.so": "54ee73427b04300416b876000971363b5798922c7ff4aa32ed3f262c8a8c047c",
+            "i386-windows-lsteamclient.dll": "e5ca7b5df0b71c6574cd5c529156d2c51209208f5f9b28bf09562ca1d7529e70",
+            "npload.so": "4233ba41ddc2e42a5c8f4cfec5d16d39fb45eeb10ccf4861ceadfc6642168cc1",
+            "steam.exe": "de0fc3507e09dcad4e6ef0afe4bfebf95743b86c02dd04a9c40b54f1b6e43d9b",
+            "x86_64-unix-lsteamclient.so": "84fe7b5c6ed66b8981f23a8cbc0f793eb4e292f87bfb56ed19d6869cf780e292",
+            "x86_64-windows-lsteamclient.dll": "73df0431d0517b1d741f1a984ad7149af2ec8c6119d8d9a3f54cdb0ac8cbebbe",
+        ]
+        return BridgePayload.entries.allSatisfy { entry in
+            guard let expected = known[entry.resource] else { return false }
+            return entry.bridgePaths.allSatisfy { Digest.sha256IfPresent(bridge.appending(path: $0)) == expected }
+        }
+    }
+
+    static func stageSupport(payload: URL, to staged: URL, existing: URL = runtime.appending(path: "bridge"),
                              downloads: URL = work.appending(path: "Valve downloads")) async throws {
         let bridge = staged.appending(path: "bridge")
         let source = try BridgePayload.locate(root: payload.appending(path: "bridge"))
         _ = try BridgePayload.stage(located: source, bridge: bridge)
         let manifest = try ValvePackageManifest.bundled()
-        if manifest.files.allSatisfy({ Digest.sha256IfPresent(existing.appending(path: $0.bridgePath)) == $0.sha256 }) {
+        let candidates = existing == runtime.appending(path: "bridge") ? [existing, SupportPaths.bridge] : [existing]
+        if let sourceBridge = candidates.first(where: { candidate in
+            manifest.files.allSatisfy { Digest.sha256IfPresent(candidate.appending(path: $0.bridgePath)) == $0.sha256 }
+        }) {
             for file in manifest.files {
                 let dst = bridge.appending(path: file.bridgePath)
                 try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try fm.copyItem(at: existing.appending(path: file.bridgePath), to: dst)
+                try fm.copyItem(at: sourceBridge.appending(path: file.bridgePath), to: dst)
                 guard try Digest.sha256(of: dst) == file.sha256 else { throw failure("A shared Valve file changed during import. Retry.") }
             }
         } else {
@@ -79,7 +101,7 @@ enum CrossOverImporter {
     }
 
     // Check every collision before adding missing files. Completed files are reusable after an interruption.
-    static func publishShared(_ staged: URL, to shared: URL = SupportPaths.support,
+    static func publishShared(_ staged: URL, to shared: URL = runtime,
                               under base: URL = SupportPaths.applicationSupport) throws {
         try directory(shared, under: base)
         var missing = [(URL, URL)]()
@@ -173,7 +195,7 @@ enum CrossOverImporter {
             } catch let rejection as StepFailure {
                 guard rejection.detail.contains("differs"), try Data(contentsOf: changed) == Data("foreign".utf8) else { throw rejection }
             }
-            print("Verified NotProton 1.2.9, Valve downloads, offline reuse, repeated publication and conflict preservation.")
+            print("Verified NotProton 1.3.1, Valve downloads, offline reuse, repeated publication and conflict preservation.")
             return
         }
 
@@ -203,16 +225,19 @@ enum CrossOverImporter {
                 newRunner = (dir, dest)
             } else { throw failure("A deployed build disappeared during import. Retry.") }
             try RunnerInstaller.verifyClone(build: build, root: root)
-            _ = try NtdllPatcher.stage(build: build, runnerRoot: root, bridge: bridge)
+            let previous = newRunner == nil && !build.id.hasPrefix("27.0.0.41428") &&
+                previousBridge(SupportPaths.bridge) &&
+                RunnerPatcher.verify(build: build, root: root, bridge: SupportPaths.bridge).isEmpty
+            if !previous { _ = try NtdllPatcher.stage(build: build, runnerRoot: root, bridge: bridge) }
             if newRunner != nil { _ = try RunnerPatcher.install(build: build, root: root, bridge: bridge) }
-            let problems = RunnerPatcher.verify(build: build, root: root, bridge: bridge)
+            let problems = RunnerPatcher.verify(build: build, root: root, bridge: previous ? SupportPaths.bridge : bridge)
             guard problems.isEmpty else { throw failure("Build \(build.id) failed verification. " + problems.joined(separator: "\n")) }
             let rows = SupportedRunners.tools(for: [build])
             guard !rows.isEmpty else { throw failure("This build has no supported translator on this macOS version.") }
             let table = rows.map { [$0.name, $0.build, $0.tool.flavor.rawValue, $0.display].joined(separator: "\t") + "\n" }.joined()
             records.append((build.id, Data(table.utf8)))
         }
-        try publishShared(stage)
+        if try kind(bridge.appending(path: "wine")) != nil { try publishShared(stage) }
         if let (from, to) = newRunner {
             guard renamex_np(from.path, to.path, UInt32(RENAME_EXCL)) == 0 else { throw failure("Could not publish the verified CrossOver build. Retry the import.") }
         }

@@ -115,7 +115,7 @@ helpers = [
 ]
 inputs = [root / name for name in ["Build-for-My-Mac.command", "Prepare-Update-Key.command", "Sign-Update.command", "README.md", "VERSION", "BUILD_NUMBER"]]
 inputs.extend(root / "tests" / name for name in ["CoreChecks.swift", "HoloCureSaveChecks.swift", "LocalSaveChecks.swift", "ManagerFeatureChecks.swift", "StorageChecks.swift", "test-manager-features.sh", "test-update-packaging.py"])
-for directory in ["Helpers", "Provider", "Resources", "Sources", "scripts", "updates", "docs"]:
+for directory in ["Helpers", "Provider", "Resources", "Sources", "scripts", "updates"]:
     inputs.extend(p for p in (root / directory).rglob("*") if p.is_file() and "__pycache__" not in p.parts)
 
 staging = out.with_suffix(".tmp")

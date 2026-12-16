@@ -9,7 +9,7 @@
  #define TOOL_RUN      "/run"
  
  #define COMPAT_MANAGER_ENABLED_OFF  0x7B0
-@@ -388,7 +388,7 @@
+@@ -408,7 +408,7 @@
  
  // The compatibility tool needs to go in the folder Steam normally (on Linux)
  // scans for compatibility tools. So the tool is shoved into
@@ -18,7 +18,7 @@
  // STEAM_EXTRA_COMPAT_TOOLS_PATHS points there.
  void np_compat_export_tools_path(void) {
      const char *home = np_home_dir();
-@@ -397,7 +397,7 @@
+@@ -417,7 +417,7 @@
  
      char tools_dir[512];
      snprintf(tools_dir, sizeof(tools_dir),
@@ -27,7 +27,7 @@
  
      setenv("STEAM_EXTRA_COMPAT_TOOLS_PATHS", tools_dir, 1);
      NP_LOG("np_compat_export_tools_path: set STEAM_EXTRA_COMPAT_TOOLS_PATHS=%s",
-@@ -409,6 +409,7 @@
+@@ -429,6 +429,7 @@
      char build[NP_BUILD_ID_MAX + 1];
      char flavor[16];
      char display[96];
@@ -35,7 +35,7 @@
      char dir[640];
  } tool_entry_t;
  
-@@ -448,26 +449,36 @@
+@@ -468,26 +469,36 @@
  }
  
  static int parse_tool_line(char *line, tool_entry_t *out) {
@@ -80,7 +80,7 @@
      return 1;
  }
  
-@@ -600,7 +611,7 @@
+@@ -620,7 +631,7 @@
  static int tools_dir_path(char *out, size_t size) {
      const char *home = np_home_dir();
      if (!home) return -1;
@@ -89,7 +89,7 @@
      return 0;
  }
  
-@@ -610,9 +621,9 @@
+@@ -630,9 +641,9 @@
      if (!home || tools_dir_path(tools_dir, sizeof(tools_dir)) != 0) return;
  
      char path[512];
@@ -101,7 +101,7 @@
  }
  
  static void load_tool_list_once(void) {
-@@ -625,132 +636,10 @@
+@@ -645,169 +656,10 @@
      return COMPAT_MANAGER_TOOLS_HEADROOM + (uint32_t)g_tool_count;
  }
  
@@ -215,6 +215,41 @@
 -    closedir(dir);
 -}
 -
+-static int write_native_tool(const char *tools_dir) {
+-    char dir[576];
+-    snprintf(dir, sizeof(dir), "%s/%s", tools_dir, NATIVE_TOOL_NAME);
+-    if (ensure_dir(dir) != 0) {
+-        NP_WARN("np_compat_ensure_tool_manifest: cannot create %s", dir);
+-        return -1;
+-    }
+-
+-    char path[704];
+-    int wrote = 0;
+-
+-    snprintf(path, sizeof(path), "%s/compatibilitytool.vdf", dir);
+-    if (write_file(path, NATIVE_TOOL_DECLARATION, 0) == 0) wrote++;
+-    else NP_WARN("np_compat_ensure_tool_manifest: failed to write %s", path);
+-
+-    snprintf(path, sizeof(path), "%s/toolmanifest.vdf", dir);
+-    if (access(path, F_OK) != 0) {
+-        if (write_file(path, TOOL_MANIFEST, 0) == 0) wrote++;
+-        else NP_WARN("np_compat_ensure_tool_manifest: failed to write %s", path);
+-    }
+-
+-    snprintf(path, sizeof(path), "%s/run", dir);
+-    if (write_file(path, NATIVE_RUN_SCRIPT, 1) == 0) wrote++;
+-    else NP_WARN("np_compat_ensure_tool_manifest: failed to write %s", path);
+-
+-    // No build file, or np_compat_adopt_tools would adopt it.
+-    snprintf(path, sizeof(path), "%s/flavor", dir);
+-    if (write_file(path, "native\n", 0) == 0) wrote++;
+-    else NP_WARN("np_compat_ensure_tool_manifest: failed to write %s", path);
+-
+-    if (wrote > 0)
+-        NP_LOG("np_compat_ensure_tool_manifest: wrote %d file(s) to %s", wrote, dir);
+-    return 0;
+-}
+-
 -int np_compat_ensure_tool_manifest(void) {
 -    char tools_dir[512];
 -    if (tools_dir_path(tools_dir, sizeof(tools_dir)) != 0) return -1;
@@ -226,9 +261,11 @@
 -
 -    load_tool_list_once();
 -
--    if (!g_tool_list_present) return 0;
+-    // Needs no runner, so it's written even without a tool list.
+-    int failed = write_native_tool(tools_dir) != 0;
 -
--    int failed = 0;
+-    if (!g_tool_list_present) return failed ? -1 : 0;
+-
 -    for (int i = 0; i < g_tool_count; i++)
 -        failed |= write_tool(&g_tools[i]) != 0;
 -
@@ -237,7 +274,17 @@
  }
  
  static char g_tool_dir[640];
-@@ -1167,9 +1056,17 @@
+@@ -837,7 +689,8 @@
+     const char *p = at + sizeof(g_tools_d) - 1, *name = p;
+     while (is_name_char(*p, "._-"))
+         p++;
+-    if (p == name || *name == '.') return NULL;
++    // Leave stock and third-party compatibility tool launches to their owners.
++    if (strncmp(name, TOOL_DIR_NAME, strlen(TOOL_DIR_NAME)) || p == name + strlen(TOOL_DIR_NAME)) return NULL;
+     if (strncmp(p, "/.", 2) == 0) p += 2;
+     return p;
+ }
+@@ -1243,9 +1096,17 @@
      free(buffers);
  }
  
@@ -256,7 +303,19 @@
  }
  
  // collects every installed tool, the CrossOver build it runs and its architecture target(s).
-@@ -1215,8 +1112,8 @@
+@@ -1273,11 +1134,6 @@
+         if (!*t->flavor) continue;
+         names[n] = t->name;
+         flavors[n] = t->flavor;
+-        n++;
+-    }
+-    if (n < max) {
+-        names[n] = NATIVE_TOOL_NAME;
+-        flavors[n] = "native";
+         n++;
+     }
+     return n;
+@@ -1309,8 +1165,8 @@
  size_t np_compat_tools(np_compat_tool_info_t *out, size_t max) {
      load_tool_list_once();
      size_t n = 0;
@@ -267,7 +326,7 @@
      if ((size_t)g_tool_count > max)
          NP_WARN("np_compat_tools: more than %zu tools, %s and later are left out", max,
                  g_tools[max].name);
-@@ -1226,7 +1123,7 @@
+@@ -1320,7 +1176,7 @@
  bool np_compat_tool_by_name(const char *name, size_t n, np_compat_tool_info_t *out) {
      load_tool_list_once();
      for (int i = 0; name && i < g_tool_count; i++) {
@@ -276,7 +335,7 @@
          *out = tool_info(i);
          return true;
      }
-@@ -1239,7 +1136,7 @@
+@@ -1333,7 +1189,7 @@
  
      load_tool_list_once();
      if (g_tool_count == 0)
@@ -304,7 +363,7 @@
  #include "compatsvc.h"
  #include "../util/buildid.h"
  #include "conf.h"
-@@ -671,7 +672,7 @@
+@@ -967,7 +968,7 @@
      if (!g_var_pinned) g_var_done = 0;
      var_tools_fill(&g_var_vt, names, builds, archs, count);
      // They passed is_tool_name, so they need no escaping.
@@ -313,7 +372,7 @@
      js_put(&j, "[", 1);
      for (size_t i = 0; i < g_var_vt.count; i++) {
          if (i) js_put(&j, ",", 1);
-@@ -679,6 +680,8 @@
+@@ -975,6 +976,8 @@
          js_puts(&j, g_var_vt.tool[i]);
          js_put(&j, "\",\"", 3);
          js_puts(&j, g_var_vt.build[i]);
@@ -322,17 +381,30 @@
          js_put(&j, "\"]", 2);
      }
      js_put(&j, "]", 1);
-@@ -1374,7 +1377,8 @@
-     /* A plugin may name the tools it is for. Filtered here rather than at render, so the
-        dependency chain and the indent depth see what the panel shows and nothing else. */ \
-     "npTool=tool||\"\"," \
--    "npFor=p=>\"*\"===p.slice(-1)?npTool.startsWith(p.slice(0,-1)):p===npTool," \
+@@ -1796,10 +1799,10 @@
+ #define NP_CX_PANEL(RT, BARREL) \
+-    "({fex,d3dm=!fex,xa=0,get:G,saved:readSaved,set:s,clearUnused,head,foot,dflt,dev,tool,app,ours=1,target:X})=>{" \
++    "({fex,d3dm=!fex,xa=0,get:G,saved:readSaved,set:s,clearUnused,head,foot,dflt,dev,tool,app,ours=1,managed=0,target:X})=>{" \
+     "const npZh=" NP_WEB_IS_ZH ",npIt=" NP_WEB_IS_IT ",npL=(en,zh,it)=>npZh?zh:npIt?it:en," \
+     "npTool=tool||\"\",npArch=ours?(fex?2:1):3," \
+     "npFlav=(" NP_TOOL_FLAVORS ".find(x=>x[0]===npTool)||[0,\"\"])[1]," \
+-    "npFor=p=>\"*\"===p.slice(-1)?npTool.startsWith(p.slice(0,-1))||!!npFlav&&npFlav.startsWith(p.slice(0,-1))" \
+-    ":p===npTool||p===npFlav," \
 +    "npSrc=(" NP_OUR_TOOLS ".find(x=>x[0]===npTool)||[])[2]," \
-+    "npFor=p=>[npTool,npSrc].some(t=>t&&(\"*\"===p.slice(-1)?t.startsWith(p.slice(0,-1)):p===t))," \
-     "npLv=globalThis.MSCXLive,MSCXReady=npLv?npLv.r:" NP_READY ",MSCXFeat=(npLv?npLv.f:" NP_FEATS ").filter(f=>(!f.tl||f.tl.some(npFor))" \
-     "&&(!f.ap||!app||" NP_CX_SHOW_ALL "||f.ap.includes(String(app))))," \
-     "npCx=ours&&!MSCXFeat.some(f=>f.hc),MSCXVar=npLv?npLv.v:" NP_VARS "," \
-@@ -1596,11 +1600,14 @@
++    "npFor=p=>[npTool,npFlav,npSrc].some(t=>t&&(\"*\"===p.slice(-1)?t.startsWith(p.slice(0,-1)):p===t))," \
+     "npTr=" NP_WEB_TR "," \
+     /* improves and needed_for are "<game> <reason>", and a translation swaps the reason */ \
+     "npRe=(l,m)=>l&&m?l.map(v=>{const a=v.split(\" \")[0];return m[a]===undefined?v:a+\" \"+m[a]}):l," \
+@@ -1987,7 +1990,7 @@
+     "pick=f=>\"1\"===f(\"DXMT_METALFX_SPATIAL_SWAPCHAIN\")?(U.find(u=>u.data&&+u.data===pf(f(\"DXMT_CONFIG\")||\"\"))" \
+     "||{data:String(pf(f(\"DXMT_CONFIG\")||\"\"))}).data:\"\"," \
+     "pickFps=f=>pfp(f(\"DXMT_CONFIG\")||\"\");" \
+-    "const npRows=ours?MSCXFeat:!npLv?[]:MSCXFeat.filter(f=>((npLv.m||[]).indexOf(npTool)>=0||npCw(f).indexOf(npTool)>=0)&&!f.rn&&(f.ty" \
++    "const npRows=ours||managed?MSCXFeat:!npLv?[]:MSCXFeat.filter(f=>((npLv.m||[]).indexOf(npTool)>=0||npCw(f).indexOf(npTool)>=0)&&!f.rn&&(f.ty" \
+     "?/^NOTPROTON_ENV_/.test(f.k):f.rq||(f.ev||[]).length))," \
+     "npP=g=>g.split(\"/\").map(s=>s.trim().replace(/ +/g,\" \"))," \
+     "npGr=f=>f.gr||f.dep&&(npRows.find(x=>x.k===f.dep)||{}).gr||\"\"," \
+@@ -2156,13 +2159,16 @@
      "return(0," RT ".jsx)(\"div\",{className:\"MSCXPanel\",children:(0," RT ".jsxs)(" RT ".Fragment," \
      "{children:[(0," RT ".jsx)(\"style\",{children:" NP_CX_OPTIONS_CSS "})].concat(npBody)})})}"
  
@@ -340,20 +412,22 @@
 +
  #define NP_CX_OPTIONS_BODY(RT, BARREL) \
      "np=>{" \
-     "const t=np.details,o=t.strLaunchOptions||\"\",tn=t.strCompatToolName||\"" NP_FALLBACK_TOOL "\"," \
+     /* For non-Steam games, Steam's details can still show the previous tool. */ \
+     "const t=np.details,o=t.strLaunchOptions||\"\",tc=globalThis.MSCXActive?.get(t.unAppID)?" "?(t.strCompatToolName||\"\")," \
+     "tn=tc||\"" NP_FALLBACK_TOOL "\"," \
      "fex=" NP_FEX_TOOLS ".indexOf(tn)>=0,ot=" NP_OUR_TOOLS ".find(x=>x[0]===tn)," \
 -    "L=MSCXLaunch(o,t.unAppID),g=L.g,has=k=>L.k.includes(k)," \
 +    "hd=tn.startsWith(\"smm-proton-hadron-\")||tn.startsWith(\"smm-proton-bridgeplay-\")||tn.startsWith(\"smm-proton-protium-\"),raw=MSCXLaunch(o,t.unAppID)," \
 +    "L=hd?(" SMM_HADRON_OPTIONS ")(o,t.unAppID,raw):raw,g=L.g,has=k=>L.k.includes(k)," \
-     "lost=globalThis.MSCXDefaultsLost,DF=lost||!(tn===\"" NP_FALLBACK_TOOL "\"||ot)?{}:(" NP_CX_BUILDS ".find(x=>x.id===tn)" \
-     "||ot&&" NP_CX_BUILDS ".find(x=>x.build===ot[1]&&x.runner===(fex?\"fex\":\"rosetta\"))" \
-     "||{}).override||" NP_CX_DEFAULTS "[fex?\"fex\":\"rosetta\"]||{}," \
-@@ -1612,7 +1619,7 @@
-     "if(t.unAppID<2147483648&&(t.vecPlatforms||[]).indexOf(\"osx\")>=0" \
-     "&&!t.strCompatToolName)return null;" \
-     "return MSCXPanel({fex,get:G,saved:g,set:L.s,clearUnused:1,dev:1,tool:tn,app:t.unAppID," \
+     "bd=" NP_CX_BUILDS ".find(x=>x.id===tn)" \
+     "||ot&&" NP_CX_BUILDS ".find(x=>x.build===ot[1]&&x.runner===(fex?\"fex\":\"rosetta\"))||{}," \
+     "lost=globalThis.MSCXDefaultsLost,DF=lost||!(tn===\"" NP_FALLBACK_TOOL "\"||ot)?{}:" \
+@@ -2175,7 +2181,7 @@
+     "if(!tc&&(t.unAppID<2147483648?(t.vecPlatforms||[]).indexOf(\"osx\")>=0" \
+     ":!/\\.exe\"?$/i.test(t.strShortcutExe||\"\")))return null;" \
+     "return MSCXPanel({fex,d3dm:!fex||!!bd.dm,xa:fex&&!!bd.xa,get:G,saved:g,set:L.s,clearUnused:1,dev:1,tool:tn,app:t.unAppID," \
 -    "ours:tn===\"" NP_FALLBACK_TOOL "\"||!!ot," \
-+    "ours:!hd&&(tn===\"" NP_FALLBACK_TOOL "\"||!!ot)," \
++    "managed:hd,ours:!hd&&(tn===\"" NP_FALLBACK_TOOL "\"||!!ot)," \
      "dflt:lost?null:k=>DF[k],target:(" NP_CX_TARGET ")(o,t.unAppID,t.strInstallFolder||\"\"),head:" \
      "typeof MSCXPrefixRow==\"function\"&&(0," RT ".jsx)(\"div\",{className:\"MSCXRow\",ref:e=>e&&MSCXPrefixRow(e,t.unAppID)},\"npstate\")" \
      "})}"
