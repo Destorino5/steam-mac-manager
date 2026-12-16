@@ -383,7 +383,11 @@ struct LocalGameSaves {
                 guard snapshot(local) == plan.before[family] else { throw ManagerError("A local save changed. Review the restore again.") }
                 if snapshot(local) != wanted { try preserve(local, family: family) }
             }
-            try keepCheckpoint(r, replacingWith: wanted, fallback: plan.target)
+            // The durable checkpoint may already be among the safety copies. Its
+            // last tool can have received a different save from Cloud meanwhile.
+            if let checkpoint = r.current, !plan.before.values.contains(checkpoint) {
+                try keepCheckpoint(r, replacingWith: wanted, fallback: plan.target)
+            }
             if plan.shared { r.current = wanted; r.last = plan.target }
             for family in plan.destinations {
                 try apply(wanted, to: family, rules: rules, record: &r, expected: plan.before[family])

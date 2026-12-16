@@ -202,9 +202,10 @@ final class Manager: ObservableObject {
 
     func updateAvailable(_ engine: Engine) -> Bool {
         if engine == .notProton {
-            guard #available(macOS 15, *), selectedComponents != nil || hasImportedCrossOver, let latest = releases[engine] else { return false }
-            let active = selectedComponents ?? .baseline
-            return latest.version.compare(active.version, options: .numeric) == .orderedDescending
+            guard #available(macOS 15, *), selectedComponents != nil || hasImportedCrossOver else { return false }
+            guard let active = selectedComponents else { return true }
+            if active.version.compare(NotProtonComponents.baseline.version, options: .numeric) == .orderedAscending { return true }
+            return releases[engine]?.version.compare(active.version, options: .numeric) == .orderedDescending
         }
         let selected = engine == .hadron ? hadronBuilds.first?.version : (engine == .protium ? protiumBuilds.first : nil)
         guard let latest = releases[engine], let current = selected ?? installedVersion(engine) else { return false }
@@ -285,7 +286,7 @@ final class Manager: ObservableObject {
             do {
                 let synced = try await Task.detached { try registration.afterCrossOverImport(requireSteamQuit: requireSteamClosed) }.value
                 return synced ? "CrossOver is ready. Reopen Steam to select its compatibility tools." :
-                    "CrossOver is ready. Choose Status → Set Up Steam to publish your SMM Hadron and CrossOver tools together."
+                    "CrossOver is ready. Choose Status → Set Up Steam to publish your SMM compatibility tools."
             } catch {
                 return "CrossOver was imported. Quit Steam and sync in Status to publish its choices. " + error.localizedDescription
             }
@@ -396,7 +397,7 @@ final class Manager: ObservableObject {
         let protium = protiumBuilds.joined(separator: ", ")
         let bridgeplay = bridgeplayBuilds.map { $0.rawValue }.joined(separator: ", ")
         let crossover = crossOverChoices.joined(separator: ", ")
-        let components = selectedComponents?.version ?? (hasImportedCrossOver ? NotProtonComponents.baseline.version : "not prepared")
+        let components = selectedComponents?.version ?? (hasImportedCrossOver ? "unversioned launcher" : "not prepared")
         let runtimeLines: [String] = ["Hadron: " + hadron, "Protium: " + protium,
                                       "Bridgeplay WineCX: " + bridgeplay, "CrossOver: " + crossover,
                                       "NotProton components: " + components]
@@ -643,9 +644,10 @@ struct ManagerWindow: View {
                         if engine == .notProton {
                             Link("CrossOver integration by NotProtonNot and contributors", destination: URL(string: "https://github.com/NotProtonNot/NotProton")!)
                                 .font(.callout)
-                            let version = manager.selectedComponents?.version ?? (manager.hasImportedCrossOver ? NotProtonComponents.baseline.version : nil)
-                            if let version {
+                            if let version = manager.selectedComponents?.version {
                                 Text((manager.hasImportedCrossOver ? "Components in use  " : "Prepared for import  ") + version).font(.callout)
+                            } else if manager.hasImportedCrossOver {
+                                Text("Choose Update Components to verify this earlier installation.").font(.callout)
                             } else { Text("Components will be prepared on first import.").font(.callout) }
                             Text("Latest stable NotProton  " + latest).font(.callout)
                             if let note = manager.componentNote { Text(note).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }

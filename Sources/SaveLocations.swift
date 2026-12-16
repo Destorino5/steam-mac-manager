@@ -36,7 +36,7 @@ enum SaveLocations {
 
     static let revision = "d175aa02c064ec43f444bed427cc83c1e39e481f"
     static func registrationMarker(_ support: URL) -> URL {
-        support.appendingPathComponent("Steam Mac Manager/local-save-runner-v2.ready")
+        support.appendingPathComponent("Steam Mac Manager/local-save-runner-v3.ready")
     }
 
     static func catalog(_ support: URL) -> URL {
@@ -141,7 +141,7 @@ enum SaveLocations {
         guard let profile else { return [:] }
         var result = [String: File](), spellings = [String: String]()
         func visit(_ item: URL, _ parts: ArraySlice<Substring>, _ relative: String) throws {
-            if isSteamMarker(relative) { return }
+            if isSteamMarker(relative) || item.lastPathComponent == ".DS_Store" { return }
             guard let type = try DefaultState.type(item) else { return }
             if type == .typeSymbolicLink {
                 throw UnsupportedProfile("The save path \(relative) points elsewhere. Choose a physical save folder or stop sharing this game.")

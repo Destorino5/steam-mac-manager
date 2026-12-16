@@ -118,14 +118,17 @@ func checkLocalSaveSharing(in root: URL) throws {
         try history.restoreSave(fresh)
         try check(try read(active) == "first" && read(other) == "first" && read(marker) == "steam", "shared restore and marker protection")
         let copies = try history.previousSaves().map { try read($0.folder.appendingPathComponent(path)) }
-        try check(Set(copies) == Set(["first", "second", "third"]), "original backup and both safety copies retained")
+        try check(copies.count == 3 && Set(copies) == Set(["first", "second", "third"]), "original backup and both safety copies retained")
         try check(try history.read().mode == .automatic, "restoring does not force on sharing")
         try launch(history, .protium) { try check(try read(progress(history, .protium)) == "first", "restored save is the next shared checkpoint") }
         try history.setSharing(from: .hadron, enabled: false)
         try write("independent", other)
+        let beforeManual = try history.previousSaves().count
         try history.backUpSave(from: .hadron)
         try history.backUpSave(from: .hadron)
-        try check(try history.previousSaves().count == 4, "manual save is available when sharing is off and deduplicated")
+        let manual = try history.previousSaves()
+        try check(manual.count == beforeManual + 1 && manual.contains { (try? read($0.folder.appendingPathComponent(path))) == "independent" },
+                  "manual save is available when sharing is off and deduplicated")
         try write("private", active)
         let one = try history.previewRestore(first, to: .hadron)
         try check(!one.shared && one.destinations == [.hadron], "independent preview")

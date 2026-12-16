@@ -1,60 +1,31 @@
-Steam Mac Manager 0.2.0 adds built-in app updates, prefixes organised by game, diagnostic reports and storage management.
+## Steam Mac Manager 0.3.0
 
-## Full changelog since 0.1.0
+This release adds Save History and brings CrossOver via NotProton up to date with CrossOver Preview 20261211.
 
-### SMM app updates
+### Save History
 
-- Added **Check for SMM Updates…** to the app menu and update controls to **Status**.
-- Added automatic update checks, optional automatic downloads and an opt-in preview channel. Stable releases are the default.
-- Integrated Sparkle 2.10.1, with Ed25519 signatures required for both the update feed and app archive. Archive verification happens before extraction.
-- Update installation waits for active SMM disk operations to finish, then resumes. SMM also prevents quitting while one of those operations is running.
-- SMM updates have their own controls, separate from compatibility-runtime updates.
+- Find a game under **Prefixes**, then choose **Save Sharing → Save History…** on the tool you’re using. The newest backups appear first. Each shows its source tool and date.
+- With sharing on, SMM keeps the previous checkpoint when progress changes, even across sessions in a single tool. Repeated backups of the same files from the same tool reuse the existing copy.
+- **Back Up [tool] Save Now** creates a local backup even when sharing is off. **Open in Finder** still lets you inspect a backup directly.
+- **Restore…** shows the file count, size and affected tools before anything changes. With sharing on it updates the shared checkpoint and existing tool profiles. With sharing off it restores only the tool whose menu you opened.
+- SMM keeps the selected backup and saves any different local progress before replacing it. The game lock, Wine checks, file fingerprints and a second check at confirmation protect against concurrent changes.
+- Older HoloCure backups are supported. Restoration respects the current Local or LocalLow folder and leaves Steam’s per-folder Cloud markers alone.
 
-### Prefixes organised by game
+### CrossOver via NotProton
 
-- Grouped live and archived prefixes under each game instead of showing a flat list of tool prefixes.
-- Added game names from Steam's local manifests, search by name or app ID, and filtering by Steam library.
-- Kept copies of the same game in different libraries separate. Missing or unreadable manifests fall back to the app ID.
-- Added an expandable **Archived prefixes** section under each game, retaining the existing reveal, backup, archive, restore and save-sharing actions.
+- Updated the Steam integration, importer and verified component package to [NotProton 1.3.1](https://github.com/NotProtonNot/NotProton/releases/tag/v1.3.1) by NotProtonNot and contributors. SMM still checks for newer compatible packages.
+- Added support for [CrossOver Preview 20261211](https://www.codeweavers.com/preview) build 27.0.0.41428. The ARM64 distribution supplies separate FEX and Rosetta entries. The x86 distribution supplies Rosetta. Each **Latest** follows the newest imported Preview for that translator.
+- The Steam Compatibility page shows D3DMetal on supported ARM64 builds and offers Automatic, FEX and CrossArch under CPU Emulation when supported. SMM leaves these builds’ automatic CPU selection to CrossOver.
+- The new runtime files live in SMM’s own folder alongside earlier installations. SMM can reuse verified Valve downloads and keeps stock NotProton’s files and older pinned builds in place.
+- Retained separate controls for Hadron, Protium and Bridgeplay WineCX. SMM’s launch handling stays scoped to SMM tools. The standalone NotProton app and its Steam setup remain optional.
 
-### Diagnostics and Steam integration health
+### Install or update
 
-- Added **Diagnostics…** to game cards and **Preview Diagnostic Report…** to Status.
-- Reports can be reviewed and edited before copying or saving. A game report includes only the selected game's details.
-- Added redaction for personal paths and common credential/account patterns. Reports exclude complete logs, save contents, registry files and environment variables; nothing is uploaded automatically.
-- Added a read-only Steam integration health check covering the installed compatibility panel, registered launchers, staged tool choices and save-sharing registration.
-- Status now explains when Steam needs setting up again or compatibility tools need syncing after an SMM update or another installer's changes.
+1. On 0.2.0, use **Check for SMM Updates…**. For a manual install, extract **SteamMacManager-0.3.0-arm64.zip** and move **Steam Mac Manager.app** into **Applications**. The optional **SteamMacManager-0.3.0-MacBuildKit.zip** is for building from source.
+2. If macOS blocks the downloaded app, try opening it once, then use **System Settings → Privacy & Security → Open Anyway**. Authenticate and confirm **Open**. The app is ad-hoc signed and has no Apple notarization.
+3. Let Steam Cloud finish and quit Steam with **⌘Q**. Open SMM and allow it to refresh the Steam tools. If prompted, use **Status → Sync Steam Compatibility Tools**. For a first installation, add a runtime and choose **Set Up Steam**.
+4. To use the new Preview, choose **Runtimes → CrossOver via NotProton → Add CrossOver App…** and select your activated Preview app. Import checks for compatible components automatically. Reopen Steam and choose the desired tool under **Properties → Compatibility**.
 
-### Storage management
+Save History covers recognised local save folders, including folders added in SMM. Backups occupy space on the game’s Steam library. Steam Cloud operates separately and may ask you to choose a version after a restore.
 
-- Added a **Storage** page covering cached downloads, runtime versions, game prefixes, shared saves, archives and support files across connected Steam libraries.
-- Added search by game name, app ID, runtime or path, plus a **Removable only** filter.
-- Added individual **Move to Trash…** actions for cached installers, unused SMM-managed runtime versions and completed prefix archives, with the item name and path shown before confirmation.
-- Protected active prefixes, shared-save history, unfinished recovery data, runtimes selected by a game or Steam's default, and the version behind each **Latest** choice.
-- Kept CrossOver files shared with NotProton read-only. Runtime removal is unavailable when Steam's compatibility selections cannot be checked.
-- Added fresh ownership, file-identity and runtime-use checks before removal. Cleanup requires Steam to be closed.
-- Runtime cleanup refreshes Steam's compatibility choices, including retiring removed Hadron version entries.
-- Storage measurement skips symbolic-link targets, including Wine's host-drive links. Displayed sizes estimate file contents; APFS sharing/compression can change the space recovered. Space is reclaimed when Finder's Trash is emptied.
-
-### Build and release packaging
-
-- Added versioned update metadata, a publisher-key setup command and local Keychain signing tools.
-- Added a SigningKit containing the exact compiled release and pinned Sparkle tools, allowing update signing without rebuilding or transferring a private key.
-- Updated the offline MacBuildKit with the updater framework, matching provider/helper inputs and automated checks.
-- Improved Mac CI support for native checks on Intel runners while continuing to distribute an Apple Silicon app. Additional official-runtime image checks remain available separately.
-- Added regression coverage for game grouping, diagnostic redaction, update handling and metadata, storage accounting and protected cleanup.
-- Updated the README with app updates, grouped prefixes, diagnostics and storage instructions, while retaining upstream credits and macOS approval steps.
-
-## Install or upgrade
-
-1. Download **SteamMacManager-0.2.0-arm64.zip**, extract it and move **Steam Mac Manager.app** into **Applications**, replacing your previous copy.
-2. If macOS blocks it, open **System Settings → Privacy & Security → Open Anyway**, authenticate and confirm **Open**. The app remains ad-hoc signed and is not Apple-notarized.
-3. If Status reports that Steam's integration needs refreshing, quit Steam with **⌘Q**, choose **Sync Steam Compatibility Tools** and reopen Steam.
-
-**Upgrading from 0.1.0 is manual.** Once 0.2.0 is installed, later releases can use the built-in updater. Existing runtime choices, prefixes and save-sharing settings are retained. Users of the signed 0.2.0 previews can check for the stable update in SMM.
-
-The optional **SteamMacManager-0.2.0-MacBuildKit.zip** includes source and prepared build inputs. Extract it and run **Build-for-My-Mac.command** on an Apple Silicon Mac with Apple's Command Line Tools installed. Use the same **Open Anyway** steps if macOS blocks the command.
-
-Supported tools remain **Protium**, **Hadron**, **Bridgeplay WineCX** and **CrossOver via NotProton**. Runtime-specific macOS requirements, setup instructions and upstream credits are in the [README](https://github.com/Destorino5/steam-mac-manager#readme).
-
-**Full source comparison:** [v0.1.0…v0.2.0](https://github.com/Destorino5/steam-mac-manager/compare/v0.1.0...v0.2.0)
+[Setup and credits](https://github.com/Destorino5/steam-mac-manager#readme) · [Changes since 0.2.0](https://github.com/Destorino5/steam-mac-manager/compare/v0.2.0...v0.3.0)

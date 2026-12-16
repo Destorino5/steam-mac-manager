@@ -4,7 +4,7 @@
 
 Steam Mac Manager (SMM) brings Windows compatibility tools into the Mac Steam client. Install the tools in SMM, then choose a version and change settings in each game’s **Properties → Compatibility** page. Launch games from Steam and close SMM while you play.
 
-SMM supports **Protium**, **Hadron**, **Bridgeplay WineCX** and **CrossOver via NotProton**. You can keep multiple runtime versions, pin a game to a working build, follow the latest installed version, share local saves between tools and recover an earlier game prefix.
+SMM supports **Protium**, **Hadron**, **Bridgeplay WineCX** and **CrossOver via NotProton**. You can keep multiple runtime versions, pin a game to a working build, follow the latest installed version, share local saves between tools, restore earlier saves and recover a whole game prefix.
 
 ## Requirements
 
@@ -35,6 +35,8 @@ Open **Runtimes** and add one or more tools. SMM downloads and prepares the sele
 | **Bridgeplay WineCX** | **Manage WineCX…**, then stage an engine | WineCX 11.15 and 11.17 require macOS 26 or later and Rosetta 2. Each enabled engine appears alongside **SMM Bridgeplay WineCX Latest**. |
 | **CrossOver via NotProton** | **Add CrossOver App…** and select your activated app | Import requires macOS 15 or later and a supported CrossOver build. FEX and Rosetta have separate choices, with separate stable and Preview channels. **Import Existing Builds** also picks up supported builds already prepared by NotProton. |
 
+**CrossOver Preview 20261211** is supported through [NotProton 1.3.1](https://github.com/NotProtonNot/NotProton/releases/tag/v1.3.1). Get Preview from the [CodeWeavers Preview Center](https://www.codeweavers.com/preview) and activate it before import. The ARM64 build offers separate FEX and Rosetta choices. The x86 build offers Rosetta. On capable ARM64 builds the FEX panel shows **Graphics → D3DMetal** and **CPU Emulation → Emulation** with Automatic, FEX and CrossArch. SMM installs its own Steam integration. You can leave the standalone NotProton app uninstalled.
+
 **Latest** selects the highest staged or enabled version in that family. CrossOver Preview selects the newest imported preview date for the chosen translator. For example, **SMM CrossOver FEX Preview Latest** follows your imported FEX previews. Pinned games keep their selected build when you add a newer one. Stable FEX choices appear when a supported stable FEX build is available.
 
 ## Set up Steam and play
@@ -49,9 +51,11 @@ Steam’s **Launch Options** can stay empty unless a game needs specific argumen
 
 ## Updates
 
-**Status → Steam Mac Manager updates** controls updates to SMM itself. Choose automatic checks, optional automatic downloads and whether to include preview releases. The app menu also offers **Check for SMM Updates…**. Signed updates wait for active SMM operations to finish. Update signing is separate from Apple notarization; the initial macOS approval above still applies.
+**Status → Steam Mac Manager updates** controls updates to SMM itself. Choose automatic checks, optional automatic downloads and whether to include preview releases. The app menu also offers **Check for SMM Updates…**. Signed updates wait for active SMM operations to finish. Update signing is separate from Apple notarization. The initial macOS approval above still applies.
 
 SMM updates and runtime updates have separate controls. If updated components need registering in Steam, the Status page explains when to quit Steam and sync them. The first upgrade from 0.1.0 requires downloading the new app manually.
+
+**Upgrading from 0.2.0** — Let Steam Cloud finish, quit Steam with **⌘Q** and open SMM. Let the tool refresh finish, or choose **Status → Sync Steam Compatibility Tools** if prompted. Under **Runtimes → CrossOver via NotProton**, choose **Update Components** to refresh the launcher or **Add CrossOver App…** to import your activated Preview and prepare components together. Pinned builds remain selectable.
 
 SMM checks upstream releases at startup. Use **Runtimes → Check for Updates** to refresh the list and **Download Updates** to fetch available updates. **Stage Release…** lets you keep selected Hadron and Protium versions side by side.
 
@@ -73,11 +77,20 @@ Use **Diagnostics…** on a game, or **Status → Preview Diagnostic Report…**
 
 - **Share From This Tool…** selects the checkpoint to share, including when two existing tools have different progress.
 - **Stop Sharing…** leaves independent copies in initialized tools so their progress can diverge.
-- **Reveal Previous Saves** shows copies preserved during save handover.
+- **Save History…** lets you inspect, back up and restore local progress.
 - **Add Save Folder…** adds a game’s own save directory under its Windows profile’s AppData, Documents or Saved Games.
 - **Share local saves across compatibility tools by default** changes the starting behaviour for games following the global setting.
 
 Each game keeps one prefix per tool family. All Protium versions share that game’s Protium prefix, and all Hadron versions share its Hadron prefix. CrossOver FEX and Rosetta share the **Crossover** prefix. HoloCure’s Local and LocalLow save layouts are supported. [Save-location data](https://github.com/mtkennerly/ludusavi-manifest)
+
+### Back up or restore a save
+
+1. Wait for Steam Cloud to sync, close the game and quit Steam. Open **Prefixes**, find the right game and library, then open **Save Sharing → Save History…** on the tool you want to restore to.
+2. Choose **Back Up [tool] Save Now** for a manual checkpoint, even if sharing is off. With sharing on, SMM also keeps the previous checkpoint when progress changes between sessions. Identical backups from the same tool are reused.
+3. Pick a backup by date and source tool. Use **Open in Finder** to inspect it, or **Restore…** to review its size and destinations. With sharing on, the restored save becomes the shared checkpoint and goes to every existing tool profile for that game in that library. With sharing off, only the selected tool changes.
+4. Choose **Restore Save** to replace the tracked save set, including slots changed since the backup. SMM keeps the chosen backup and makes safety copies of different progress first. To undo, restore the safety copy from the same list.
+
+Save History covers recognised local folders and those you add to SMM. Copies are stored in the game’s Steam library and count toward its storage use. Steam Cloud can still sync at launch. If Steam asks which copy to keep, choose the local version to keep your restore. For a separate copy on another drive use **Back Up…** on the prefix row.
 
 ### Archive and restore
 

@@ -171,6 +171,10 @@ struct FEXCheck {
             result = .uninitialised
         } else if !(variant ?? "").isEmpty || stockFEXBuild(in: game.root) != build {
             result = .skipped
+        } else if files.fileExists(atPath: support.appendingPathComponent(
+            "notproton/runners/crossover-\(build)/CrossOver/lib/apple_crossarchitecture/wine/aarch64-windows/libcrossarchitecture.dll").path) {
+            // Newer runners own their CPU selection, including the Automatic setting.
+            result = .skipped
         } else if (try? registry(prefix).usesStockNames) == true {
             result = .matched
         } else {

@@ -303,15 +303,7 @@
  }
  
  // collects every installed tool, the CrossOver build it runs and its architecture target(s).
-@@ -1257,6 +1118,7 @@
-     for (int i = 0; i < g_tool_count + g_adopted_count && n < max; i++) {
-         const tool_entry_t *t = i < g_tool_count ? &g_tools[i] : &g_adopted[i - g_tool_count];
-         if (!*t->build) continue;
-+        if (!*t->build) continue;
-         names[n] = t->name;
-         builds[n] = t->build;
-         archs[n] = strcmp(t->flavor, "fex") == 0 ? "aarch64" : "x86_64";
-@@ -1273,11 +1135,6 @@
+@@ -1273,11 +1134,6 @@
          if (!*t->flavor) continue;
          names[n] = t->name;
          flavors[n] = t->flavor;
@@ -323,7 +315,7 @@
          n++;
      }
      return n;
-@@ -1309,8 +1166,8 @@
+@@ -1309,8 +1165,8 @@
  size_t np_compat_tools(np_compat_tool_info_t *out, size_t max) {
      load_tool_list_once();
      size_t n = 0;
@@ -334,7 +326,7 @@
      if ((size_t)g_tool_count > max)
          NP_WARN("np_compat_tools: more than %zu tools, %s and later are left out", max,
                  g_tools[max].name);
-@@ -1320,7 +1177,7 @@
+@@ -1320,7 +1176,7 @@
  bool np_compat_tool_by_name(const char *name, size_t n, np_compat_tool_info_t *out) {
      load_tool_list_once();
      for (int i = 0; name && i < g_tool_count; i++) {
@@ -343,7 +335,7 @@
          *out = tool_info(i);
          return true;
      }
-@@ -1333,7 +1190,7 @@
+@@ -1333,7 +1189,7 @@
  
      load_tool_list_once();
      if (g_tool_count == 0)
