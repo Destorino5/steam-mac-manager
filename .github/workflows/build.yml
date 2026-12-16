@@ -1,7 +1,7 @@
 name: Build and test Mac manager
 on:
   push:
-    branches: [main, release/0.2.0]
+    branches: [main, release/0.3.0]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -16,7 +16,7 @@ on:
         default: xcode-27
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/release/0.2.0' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/release/0.3.0' }}
 permissions:
   contents: read
 jobs:
@@ -29,6 +29,11 @@ jobs:
           persist-credentials: false
       - name: Verify grouping, diagnostics, guarded storage cleanup and update metadata
         run: bash tests/test-manager-features.sh
+      - name: Check the pinned CrossOver importer compiles with this SDK
+        run: |
+          sh scripts/prepare-provider.sh --fixtures
+          sh scripts/build-crossover-importer.sh .build/CrossOverImporter --sources
+          xcrun swiftc -swift-version 5 -enable-bare-slash-regex -parse-as-library -typecheck .build/crossover-import-source/selected/*.swift
       - name: Compile the app with the pinned Sparkle framework
         run: |
           sh scripts/prepare-sparkle.sh
@@ -67,6 +72,7 @@ jobs:
         run: |
           np=.build/steam-provider-source
           python3 "$np/dylib/embed_script.py" "$np/dylib/feats/compat_run.sh" .build/compat_run.h RUN_SCRIPT
+          python3 "$np/dylib/embed_script.py" "$np/dylib/feats/native_run.sh" .build/native_run.h NATIVE_RUN_SCRIPT
           xcrun clang -std=c17 -I"$np" -I"$np/dylib" -I.build tests/steam-tool-inventory.c -o .build/steam-tool-inventory
           sh scripts/build-fex-runner.sh .build/fex-runner native
           xcrun clang -Wall -Wextra -Werror -O2 Helpers/HadronEntry.c Helpers/ManagedChild.c -o .build/hadron-entry

@@ -13,7 +13,8 @@ const char *smm_compat_plugin_source(const char *name) {
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "read-plugin")) {
         char *ready = NULL, *rows = NULL;
-        if (!feat_rows(argv[2], &ready, &rows)) return 1;
+        np_refused_t why = {0};
+        if (!feat_rows(argv[2], &ready, &rows, &why)) return 1;
         puts(ready);
         puts(rows);
         free(ready);

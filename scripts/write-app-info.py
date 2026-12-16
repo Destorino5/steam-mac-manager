@@ -28,7 +28,7 @@ def metadata(root):
     key = public_key(root)
     if "-" not in version and not key:
         raise ValueError("A stable release requires updates/public-key.txt. Prepare the publisher's update key first.")
-    ref = "release/0.2.0" if "-" in version else "main"
+    ref = "release/0.3.0" if "-" in version else "main"
     info = dict(CFBundleIdentifier="io.github.destorino5.SteamMacManager", CFBundleName="Steam Mac Manager",
                 CFBundleIconFile="SteamMacManager.icns", CFBundleExecutable="SteamMacManager",
                 CFBundlePackageType="APPL", CFBundleShortVersionString=version.split("-")[0],

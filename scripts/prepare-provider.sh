@@ -3,9 +3,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 base=$PWD
-source_dir=${SMM_NOTPROTON_SOURCE:-$base/.build/source-notproton}
+source_dir=${SMM_NOTPROTON_SOURCE:-$base/.build/source-notproton-1.3.1}
 dobby_dir=${SMM_DOBBY_SOURCE:-$base/.build/source-dobby}
-np=04117c3f4e9fff86aeefe72949266a8b1fbe73cb
+np=bbcf0fd9a6cc5474f9fb9659e8045f3d209eef27
 dobby=5dfc8546954ce3b3198132ab13fddb89ee92cdd7
 mkdir -p .build
 checkout() {

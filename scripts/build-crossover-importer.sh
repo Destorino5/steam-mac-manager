@@ -2,8 +2,8 @@
 # Compile only the licensed runner and bridge preparation portions of the pinned upstream release.
 set -eu
 cd "$(dirname "$0")/.."
-src=${SMM_NOTPROTON_SOURCE:-$PWD/.build/source-notproton}
-rev=04117c3f4e9fff86aeefe72949266a8b1fbe73cb
+src=${SMM_NOTPROTON_SOURCE:-$PWD/.build/source-notproton-1.3.1}
+rev=bbcf0fd9a6cc5474f9fb9659e8045f3d209eef27
 out=$1
 kit=$PWD/.build/crossover-import-source
 prepare_sources() {

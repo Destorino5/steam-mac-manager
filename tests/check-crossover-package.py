@@ -28,9 +28,9 @@ with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(archive) as package:
     part = pathlib.Path(tmp, resources)
     assert not list(pathlib.Path(tmp).rglob("notproton.dylib"))
     assert not list(pathlib.Path(tmp).rglob("steam_osx"))
-    assert sorted(p.name for p in (part / "payload").iterdir()) == ["appinfo", "bridge", "fonts", "iconmaker", "overlay-shim.dylib", "run"]
+    assert sorted(p.name for p in (part / "payload").iterdir()) == ["appinfo", "bridge", "fonts", "iconmaker", "overlay-shim.dylib", "ownlaunch", "plugin-host.dylib", "run"]
     assert len(list((part / "payload/bridge").glob("*"))) == 6
-    assert len(list(part.glob("detour*.bin"))) == 21
+    assert len(list(part.glob("detour*.bin"))) == 25
     assert len([r for r in (part / "valve-packages.manifest").read_text().splitlines() if r.startswith("file ")]) == 10
     dylib = package.read(resources + "payload/notproton.dylib")
     for index in range(struct.unpack_from(">I", dylib, 4)[0]):
@@ -46,4 +46,4 @@ with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(archive) as package:
             break
     recorded = re.search(r'let released = Data\(\[(.*?)\]\)', pathlib.Path("Sources/Integration.swift").read_text())[1]
     assert bytes(int(value, 16) for value in recorded.split(", ")) == uuid
-print("PASS official NotProton ZIP digest, pinned local reuse manifest, six bridge inputs, 21 support resources, ten Valve file records, stock provider UUID and exclusion of the Steam patch")
+print("PASS official NotProton ZIP digest, pinned local reuse manifest, six bridge inputs, 25 support resources, ten Valve file records, stock provider UUID and exclusion of the Steam patch")

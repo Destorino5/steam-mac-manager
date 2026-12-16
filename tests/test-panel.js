@@ -55,7 +55,7 @@ for (const form of Object.keys(FORMS)) {
         const names = labels(rows(selected));
         assert(names.includes('MSync') && names.includes('Graphics'), selected);
         assert(!names.some(name => expected.includes(name)));
-        assert.equal(names.includes('FEX'), fex.includes(selected), selected);
+        assert.equal(names.includes('CPU Emulation'), fex.includes(selected), selected);
         assert.equal(names.includes('Advertise AVX2 to Rosetta'), rosetta.includes(selected), selected);
     }
     for (const selected of hadronIDs) {

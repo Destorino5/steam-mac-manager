@@ -6,7 +6,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 zip=${SMM_COMPONENT_ZIP:-$tmp/NotProton.zip}
 if [ ! -f "$zip" ]; then
-    curl -fsSL --retry 2 -o "$zip" https://github.com/NotProtonNot/NotProton/releases/download/v1.2.9/NotProton.zip
+    curl -fsSL --retry 2 -o "$zip" https://github.com/NotProtonNot/NotProton/releases/download/v1.3.1/NotProton.zip
 fi
 python3 tests/check-crossover-package.py "$zip"
 # Exercise the prefix prompt against the released shell function without a display or game.

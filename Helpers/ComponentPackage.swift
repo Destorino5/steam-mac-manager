@@ -9,7 +9,7 @@ extension CrossOverImporter {
 
     static func inventory() throws -> [String: String] {
         let data = try Data(contentsOf: adapter.appending(path: "crossover-components.tsv"))
-        guard Digest.sha256(of: data) == "18bb9d1ae2a934e148befa55e66c41d563bad350ec168a41a4646024ecc73b9a" else {
+        guard Digest.sha256(of: data) == "237b032936a59e73c3ef997c85e80c60edc76e84c6d3b8ec7a71baa0cc8e5438" else {
             throw failure("The bundled component inventory is damaged.")
         }
         var hashes = [String: String]()
@@ -82,7 +82,7 @@ extension CrossOverImporter {
         }
         let privatePayload = "$HOME/Library/Application Support/" + release.relativeFolder +
             "/" + NotProtonComponents.bundle + "/Contents/Resources/payload"
-        for name in ["fonts", "iconmaker", "appinfo", "overlay-shim.dylib"] {
+        for name in ["fonts", "iconmaker", "appinfo", "overlay-shim.dylib", "ownlaunch", "plugin-host.dylib"] {
             let shared = "$np_support/" + name, full = "$HOME/Library/Application Support/notproton/" + name
             guard script.contains(shared) || script.contains(full) else {
                 throw failure("The NotProton launcher now locates " + name + " differently.")
@@ -90,6 +90,17 @@ extension CrossOverImporter {
             script = script.replacingOccurrences(of: shared, with: "$smm_payload/" + name)
                 .replacingOccurrences(of: full, with: "$smm_payload/" + name)
         }
+        let sharedBridge = "bridge_src=\"$np_support/bridge\""
+        let privateBridge = "$HOME/Library/Application Support/" + NotProtonComponents.runtime + "/bridge"
+        // A 0.2.0 deployment may still need the old lsteamclient and steam.exe.
+        // Select by verified build, including both translator choices on the ARM64 app.
+        script = script.replacingOccurrences(of: sharedBridge, with: sharedBridge + """
+
+        smm_bridge="\(privateBridge)"
+        if [ -n "$np_build" ] && [ -d "$smm_bridge/wine/$np_build" ]; then
+          bridge_src="$smm_bridge"
+        fi
+        """)
         script = "#!/bin/sh\n" + release.header + "\nsmm_payload=\"" + privatePayload + "\"\n" + String(script.dropFirst(required[0].count))
         try Data(script.utf8).write(to: target, options: .atomic)
         try Shell.check("/bin/sh", ["-n", target.path])
@@ -120,7 +131,7 @@ extension CrossOverImporter {
         defer { try? fm.removeItem(at: temp) }
         let bundle = try extract(source, release: release, to: temp)
         var hashes = try inspect(bundle, baseline: release == .baseline)
-        for tool in ["iconmaker", "appinfo"] {
+        for tool in ["iconmaker", "appinfo", "ownlaunch"] {
             try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bundle.appending(path: "Contents/Resources/payload/" + tool).path)
         }
         let script = temp.appending(path: "crossover-run")
