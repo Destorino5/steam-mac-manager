@@ -45,7 +45,11 @@ const hud = 'Hadron Metal HUD';
 const scale = 'Hadron MetalFX upscaling';
 const expected = [hud, scale, 'Hadron vertical sync', 'Hadron precise scrolling'].sort();
 for (const form of Object.keys(FORMS)) {
-    const { render, written } = panel(emitter, form, undefined, {
+    const preview = 'smm-proton-cx-fex-preview-latest';
+    const { render, written } = panel(emitter, form, {
+        document: { documentElement: { lang: 'en' } },
+        MSCXBuilds: [{id:preview, build:'27.0.0.41428-fex', runner:'fex', dm:1, xa:1}],
+    }, {
         ready, feats, fallback: tool, tools: [...rosetta, ...fex], fexTools: fex,
     });
     const rows = (selected, options = '-novid') =>
@@ -58,6 +62,14 @@ for (const form of Object.keys(FORMS)) {
         assert.equal(names.includes('CPU Emulation'), fex.includes(selected), selected);
         assert.equal(names.includes('Advertise AVX2 to Rosetta'), rosetta.includes(selected), selected);
     }
+    const emulation = rows(preview).find(n => n.props.label === 'Emulation');
+    assert.deepEqual(emulation.props.rgOptions.map(o => o.data), ['', 'fex', 'crossarch']);
+    emulation.props.onChange({data:'crossarch'});
+    assert(written.at(-1).opts.includes('CX_X86_EMULATOR=crossarch'));
+    const hasMetal = id => walk(render({details:details("", {strCompatToolName:id})})).some(n => n.props?.rgOptions?.some(o => o.data === 'd3dmetal'));
+    assert(hasMetal(preview) && !hasMetal(guarded));
+    assert(!labels(rows(guarded)).includes('Emulation'));
+    assert(!labels(rows('smm-proton-cx-rosetta-preview-latest')).includes('Emulation'));
     for (const selected of hadronIDs) {
         const names = labels(rows(selected));
         assert.deepEqual(names.filter(name => name.startsWith('Hadron ')).sort(), expected);

@@ -525,7 +525,7 @@ struct ManagerWindow: View {
                 Button("OK") { manager.message = nil }
             } message: { Text(manager.message ?? "") }
             .sheet(item: $historyFor) { prefix in
-                PreviousSavesView(sharing: LocalGameSaves(game: prefix.state, support: manager.support))
+                PreviousSavesView(manager: manager, sharing: LocalGameSaves(game: prefix.state, support: manager.support), family: prefix.family)
             }
             .sheet(item: $manager.diagnosticReport) { report in DiagnosticReportView(report: report) }
     }
@@ -814,7 +814,7 @@ struct ManagerWindow: View {
                     Button("Stop Sharing…") { manager.recover(prefix, using: .unshare) }
                     Button("Add Save Folder…") { manager.addSaveFolder(prefix) }
                     Divider()
-                    Button("Reveal Previous Saves") { historyFor = prefix }
+                    Button("Save History…") { historyFor = prefix }
                 }.fixedSize().disabled(manager.busy != nil)
                 Menu("Game State") {
                     Button("Copy Switch Report") { manager.copySwitchReport(prefix) }
@@ -990,44 +990,113 @@ private struct DiagnosticReportView: View {
 }
 
 private struct PreviousSavesView: View {
+    @ObservedObject var manager: Manager
     let sharing: LocalGameSaves
+    let family: SaveFamily
     @Environment(\.dismiss) private var dismiss
     @State private var saves: [LocalGameSaves.PreviousSave] = []
     @State private var loading = true
     @State private var problem: String?
+    @State private var review: LocalGameSaves.RestorePlan?
+
+    private func preview(_ save: LocalGameSaves.PreviousSave) {
+        problem = nil
+        loading = true
+        let store = sharing, target = family
+        Task {
+            defer { loading = false }
+            do {
+                try requireSteamClosed()
+                review = try await Task.detached { try store.previewRestore(save, to: target) }.value
+            } catch { problem = error.localizedDescription }
+        }
+    }
+
+    private func commit(_ plan: LocalGameSaves.RestorePlan?) {
+        do { try requireSteamClosed() } catch { problem = error.localizedDescription; return }
+        let store = sharing, target = family
+        dismiss()
+        manager.activity(plan == nil ? "Backing up the local save…" : "Restoring the local save…") {
+            try requireSteamClosed()
+            if let plan {
+                try await Task.detached { try store.restoreSave(plan) }.value
+                return "Restored local progress for \(plan.destinations.map(\.title).joined(separator: ", ")). Your previous progress is available in Save History."
+            }
+            try await Task.detached { try store.backUpSave(from: target) }.value
+            return "Your \(target.title) save is in Save History. Identical copies are kept once."
+        }
+    }
+
+    private func confirmation(_ plan: LocalGameSaves.RestorePlan) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Restore the \(plan.source.family.title) save?", systemImage: "clock.arrow.circlepath").font(.title3.bold())
+            if let date = plan.source.date { Text(date.formatted(date: .long, time: .standard)) }
+            Text("\(plan.incoming.count) \(plan.incoming.count == 1 ? "file" : "files") · \(ByteCountFormatter.string(fromByteCount: plan.bytes, countStyle: .file))")
+                .foregroundStyle(.secondary)
+            Text(plan.shared ? "Sharing is on. This will update the shared checkpoint and these tools." : "Sharing is off. Only this tool will change.")
+            Text(plan.destinations.map(\.title).joined(separator: "  ·  ")).fontWeight(.semibold)
+            Text(plan.source.legacy ? "SMM will use the older HoloCure progress with the other files from \(family.title)." :
+                 "This replaces the whole tracked save, including any slots created since the backup.")
+            Text("SMM keeps a safety copy of any different local progress. Steam Cloud may ask which version to use when you next launch the game.")
+            HStack {
+                Spacer()
+                Button("Cancel") { review = nil; problem = nil }.keyboardShortcut(.cancelAction)
+                Button("Restore Save", role: .destructive) { commit(plan) }
+            }
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Previous Saves · App \(sharing.game.id)").font(.headline)
-            if loading {
-                ProgressView()
-            } else if !saves.isEmpty {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(saves) { save in
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    Text(save.family.title).fontWeight(.medium)
-                                    if let date = save.date { Text(date.formatted(date: .abbreviated, time: .standard)).font(.caption) }
-                                    Text(save.folder.path).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                                }
-                                Spacer()
-                                Button("Open in Finder") {
-                                    if !NSWorkspace.shared.open(save.folder) { problem = "Finder could not open this folder. Reopen Previous Saves to refresh the list." }
-                                }
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label("Save History", systemImage: "clock.arrow.circlepath").font(.headline)
+                Spacer()
+                Text("App \(sharing.game.id) · \(family.title)").foregroundStyle(.secondary)
+            }
+            Divider()
+            if let review {
+                confirmation(review)
+            } else {
+                Text("Wait for Steam Cloud to sync, then quit Steam and the game before backing up or restoring.")
+                    .foregroundStyle(.secondary)
+                if loading {
+                    ProgressView("Checking saves…").frame(maxWidth: .infinity, minHeight: 100)
+                } else if saves.isEmpty {
+                    ContentUnavailableView("No previous saves", systemImage: "tray",
+                        description: Text("Back up the current save now, or play with sharing on. SMM keeps earlier progress when a shared save changes."))
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(saves) { save in
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(save.family.title + (save.legacy ? " · Legacy" : "")).fontWeight(.medium)
+                                        if let date = save.date { Text(date.formatted(date: .abbreviated, time: .standard)).font(.caption).foregroundStyle(.secondary) }
+                                    }
+                                    Spacer()
+                                    Button("Open in Finder") {
+                                        if !NSWorkspace.shared.open(save.folder) { problem = "Reopen Save History to refresh the list." }
+                                    }.help(save.folder.path)
+                                    Button("Restore…") { preview(save) }
+                                }.padding(.vertical, 10)
+                                Divider()
                             }
                         }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }.frame(height: min(CGFloat(saves.count) * 100, 260))
-            } else if problem == nil {
-                Text("SMM hasn’t found a previous save for this game. It keeps a copy when sharing replaces different progress.")
+                    }.frame(height: min(CGFloat(saves.count) * 64, 300))
+                }
+                HStack {
+                    Button("Back Up \(family.title) Save Now") { commit(nil) }.disabled(loading)
+                    Spacer()
+                    Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                }
             }
-            if let problem { Text(problem).foregroundStyle(.secondary).textSelection(.enabled) }
-            HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }
+            if let problem { Text(problem).foregroundStyle(.red).textSelection(.enabled) }
         }
-        .padding(20).frame(width: 500, alignment: .leading)
+        .padding(22).frame(width: 550, alignment: .leading)
+        .disabled(manager.busy != nil)
         .task {
-            do { saves = try await Task.detached { try sharing.previousSaves() }.value }
+            let store = sharing
+            do { saves = try await Task.detached { try store.previousSaves() }.value }
             catch { problem = "Could not read previous saves. " + error.localizedDescription }
             loading = false
         }

@@ -96,6 +96,62 @@ func checkLocalSaveSharing(in root: URL) throws {
 
     print("PASS managed archive, fresh launch, busy and occupied refusal, restore, sharing and legacy archives")
 
+    do {
+        let history = make("history"), active = progress(history, .crossover)
+        let other = progress(history, .hadron), marker = other.deletingLastPathComponent().appendingPathComponent("steam_autocloud.vdf")
+        let path = "AppData/Local/HoloCure/save_n.dat"
+        try launch(history, .crossover) { try write("first", active) }
+        try launch(history, .crossover) { try write("second", active) }
+        try launch(history, .crossover) {}
+        let earlier = try history.previousSaves()
+        guard earlier.count == 1, let first = earlier.first else { throw ManagerError("Missing prior session") }
+        try check(try read(first.folder.appendingPathComponent(path)) == "first", "different sessions get history, identical ones do not")
+        try launch(history, .hadron) {}
+        try write("steam", marker)
+        let plan = try history.previewRestore(first, to: .hadron)
+        try check(plan.shared && plan.destinations == [.hadron, .crossover] && plan.bytes == 5 && plan.incoming.count == 1, "restore preview covers initialized destinations")
+        try history.locked { try check(rejects { try history.restoreSave(plan) }, "no restore during a live session") }
+        try write("third", other)
+        try check(rejects { try history.restoreSave(plan) }, "an arriving Cloud save invalidates the plan")
+        try check(try read(active) == "second" && read(other) == "third", "stale review did not affect either save")
+        let fresh = try history.previewRestore(first, to: .crossover)
+        try history.restoreSave(fresh)
+        try check(try read(active) == "first" && read(other) == "first" && read(marker) == "steam", "shared restore and marker protection")
+        let copies = try history.previousSaves().map { try read($0.folder.appendingPathComponent(path)) }
+        try check(Set(copies) == Set(["first", "second", "third"]), "original backup and both safety copies retained")
+        try check(try history.read().mode == .automatic, "restoring does not force on sharing")
+        try launch(history, .protium) { try check(try read(progress(history, .protium)) == "first", "restored save is the next shared checkpoint") }
+        try history.setSharing(from: .hadron, enabled: false)
+        try write("independent", other)
+        try history.backUpSave(from: .hadron)
+        try history.backUpSave(from: .hadron)
+        try check(try history.previousSaves().count == 4, "manual save is available when sharing is off and deduplicated")
+        try write("private", active)
+        let one = try history.previewRestore(first, to: .hadron)
+        try check(!one.shared && one.destinations == [.hadron], "independent preview")
+        try history.restoreSave(one)
+        try check(try read(active) == "private" && read(other) == "first" && history.read().mode == .off, "restore with sharing off is isolated")
+        let stale = try history.previewRestore(first, to: .hadron)
+        try write("edited", first.folder.appendingPathComponent(path))
+        try check(rejects { try history.restoreSave(stale) } && rejects { _ = try history.previewRestore(first, to: .hadron) }, "edited backup is refused")
+        try files.removeItem(at: first.folder.appendingPathComponent(path))
+        try files.createSymbolicLink(at: first.folder.appendingPathComponent(path), withDestinationURL: active)
+        try check(rejects { _ = try history.previewRestore(first, to: .hadron) }, "no linked save source")
+        try check(try read(other) == "first" && read(active) == "private", "invalid backups leave both tools untouched")
+
+        let oldGame = make("old archive")
+        let older = oldGame.game.archiveRoot.appendingPathComponent("HoloCure-2026-11-30-" + UUID().uuidString + "/Default/SAVE_N.DAT")
+        let destination = user(oldGame, .hadron).appendingPathComponent("AppData/LocalLow/HoloCure")
+        try write("legacy", older)
+        try write("new", destination.appendingPathComponent("save_n.dat"))
+        try write("other slot", destination.appendingPathComponent("slot.dat"))
+        let oldSave = try oldGame.previousSaves()[0]
+        try oldGame.restoreSave(oldGame.previewRestore(oldSave, to: .hadron))
+        try check(try read(destination.appendingPathComponent("save_n.dat")) == "legacy" &&
+            read(destination.appendingPathComponent("slot.dat")) == "other slot" && read(older) == "legacy", "legacy restore respects LocalLow and other files")
+        print("PASS automatic and manual save history, stale and unsafe restores, locking, safety copies, shared, isolated and legacy recovery")
+    }
+
     let untouched = make("unplayed")
     try check(try untouched.previousSaves().isEmpty && DefaultState.type(untouched.game.root) == nil, "opening empty history creates no folders")
 
@@ -110,7 +166,7 @@ func checkLocalSaveSharing(in root: URL) throws {
             try write("slot", progress(s, second).deletingLastPathComponent().appendingPathComponent("slot2.dat"))
         }
         let backups = try s.previousSaves()
-        try check(backups.count == 1 && backups[0].family == second && (try read(backups[0].folder.appendingPathComponent("AppData/Local/HoloCure/save_n.dat"))) == "some older progress", "history opens the displaced checkpoint from each family")
+        try check(backups.count == 2 && backups.contains { $0.family == second && (try? read($0.folder.appendingPathComponent("AppData/Local/HoloCure/save_n.dat"))) == "some older progress" }, "history opens the displaced checkpoint from each family")
         try launch(s, third) {
             try check(try read(progress(s, third)) == "checkpoint B", "new prefix bootstraps before the first game read")
             try files.removeItem(at: progress(s, third).deletingLastPathComponent().appendingPathComponent("slot2.dat"))
@@ -187,7 +243,7 @@ func checkLocalSaveSharing(in root: URL) throws {
     try write("registry backup", split.game.archiveRoot.appendingPathComponent("FEX-registry-backup/system.reg"))
     try files.createSymbolicLink(at: split.backupRoot.appendingPathComponent("Hadron-" + UUID().uuidString), withDestinationURL: legacyArchive)
     let originals = try split.previousSaves()
-    try check(originals.count == 2 && originals.contains { $0.family == .hadron && (try? read($0.folder.appendingPathComponent(local + "/save_n.dat"))) == "20 coins" }
+    try check(originals.count == 3 && originals.contains { $0.family == .hadron && (try? read($0.folder.appendingPathComponent(local + "/save_n.dat"))) == "20 coins" }
               && originals.contains { $0.family == .crossover && (try? read($0.folder.appendingPathComponent("SAVE_N.DAT"))) == "legacy" }, "history finds the 20-coin backup and earlier Crossover save and skips unrelated, incomplete or linked folders")
     let library = split.game.root.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     try files.createDirectory(at: SaveFamily.bridgeplay.prefix(split.game.root), withIntermediateDirectories: true)
