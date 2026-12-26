@@ -3,9 +3,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 base=$PWD
-source_dir=${SMM_NOTPROTON_SOURCE:-$base/.build/source-notproton-1.3.1}
+source_dir=${SMM_NOTPROTON_SOURCE:-$base/.build/source-notproton-1.3.3}
 dobby_dir=${SMM_DOBBY_SOURCE:-$base/.build/source-dobby}
-np=bbcf0fd9a6cc5474f9fb9659e8045f3d209eef27
+np=afbe97f124e0089573dceffafc166545efd0b895
 dobby=5dfc8546954ce3b3198132ab13fddb89ee92cdd7
 mkdir -p .build
 checkout() {
@@ -20,7 +20,7 @@ checkout "$source_dir" https://github.com/NotProtonNot/NotProton.git "$np"
 work="$base/.build/steam-provider-source"
 mkdir -p "$work"
 git -C "$source_dir" archive "$np" Makefile dylib vendor signatures LICENSE NOTICE | tar -xf - -C "$work"
-(cd "$work" && patch -s -p1 < "$base/Provider/manager.patch")
+(cd "$work" && patch -s -F0 -p1 < "$base/Provider/manager.patch")
 python3 - "$base/Provider/hadron-options.js" "$work/dylib/feats/smm_hadron_options.h" <<'PY'
 import json, sys
 from pathlib import Path

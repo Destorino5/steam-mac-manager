@@ -284,7 +284,7 @@
      if (strncmp(p, "/.", 2) == 0) p += 2;
      return p;
  }
-@@ -1243,9 +1096,17 @@
+@@ -1365,9 +1218,17 @@
      free(buffers);
  }
  
@@ -303,7 +303,7 @@
  }
  
  // collects every installed tool, the CrossOver build it runs and its architecture target(s).
-@@ -1273,11 +1134,6 @@
+@@ -1395,11 +1256,6 @@
          if (!*t->flavor) continue;
          names[n] = t->name;
          flavors[n] = t->flavor;
@@ -315,7 +315,7 @@
          n++;
      }
      return n;
-@@ -1309,8 +1165,8 @@
+@@ -1431,8 +1287,8 @@
  size_t np_compat_tools(np_compat_tool_info_t *out, size_t max) {
      load_tool_list_once();
      size_t n = 0;
@@ -326,7 +326,7 @@
      if ((size_t)g_tool_count > max)
          NP_WARN("np_compat_tools: more than %zu tools, %s and later are left out", max,
                  g_tools[max].name);
-@@ -1320,7 +1176,7 @@
+@@ -1442,7 +1298,7 @@
  bool np_compat_tool_by_name(const char *name, size_t n, np_compat_tool_info_t *out) {
      load_tool_list_once();
      for (int i = 0; name && i < g_tool_count; i++) {
@@ -335,7 +335,7 @@
          *out = tool_info(i);
          return true;
      }
-@@ -1333,7 +1189,7 @@
+@@ -1455,7 +1311,7 @@
  
      load_tool_list_once();
      if (g_tool_count == 0)
@@ -346,7 +346,7 @@
          void *entry = find_tool(compat_mgr, g_tools[i].name);
 --- a/dylib/feats/compat.h
 +++ b/dylib/feats/compat.h
-@@ -138,6 +138,7 @@
+@@ -141,6 +141,7 @@
  
  // Name of the first tool in the app's list, which unmapped Windows games run under.
  const char *np_compat_fallback_tool_name(void);
@@ -363,7 +363,7 @@
  #include "compatsvc.h"
  #include "../util/buildid.h"
  #include "conf.h"
-@@ -967,7 +968,7 @@
+@@ -1073,7 +1074,7 @@
      if (!g_var_pinned) g_var_done = 0;
      var_tools_fill(&g_var_vt, names, builds, archs, count);
      // They passed is_tool_name, so they need no escaping.
@@ -372,7 +372,7 @@
      js_put(&j, "[", 1);
      for (size_t i = 0; i < g_var_vt.count; i++) {
          if (i) js_put(&j, ",", 1);
-@@ -975,6 +976,8 @@
+@@ -1081,6 +1082,8 @@
          js_puts(&j, g_var_vt.tool[i]);
          js_put(&j, "\",\"", 3);
          js_puts(&j, g_var_vt.build[i]);
@@ -381,13 +381,15 @@
          js_put(&j, "\"]", 2);
      }
      js_put(&j, "]", 1);
-@@ -1796,10 +1799,10 @@
+@@ -1950,12 +1953,12 @@
  #define NP_CX_PANEL(RT, BARREL) \
--    "({fex,d3dm=!fex,xa=0,get:G,saved:readSaved,set:s,clearUnused,head,foot,dflt,dev,tool,app,ours=1,target:X})=>{" \
-+    "({fex,d3dm=!fex,xa=0,get:G,saved:readSaved,set:s,clearUnused,head,foot,dflt,dev,tool,app,ours=1,managed=0,target:X})=>{" \
+-    "({fex,d3dm=!fex,xa=0,get:G,saved:readSaved,set:s,clearUnused,head,foot,dflt,dev,tool,app,ours=1,target:X,pd})=>{" \
++    "({fex,d3dm=!fex,xa=0,get:G,saved:readSaved,set:s,clearUnused,head,foot,dflt,dev,tool,app,ours=1,managed=0,target:X,pd})=>{" \
      "const npZh=" NP_WEB_IS_ZH ",npIt=" NP_WEB_IS_IT ",npL=(en,zh,it)=>npZh?zh:npIt?it:en," \
      "npTool=tool||\"\",npArch=ours?(fex?2:1):3," \
      "npFlav=(" NP_TOOL_FLAVORS ".find(x=>x[0]===npTool)||[0,\"\"])[1]," \
+     /* pdb 1 = Windows games 2 = macOS games 0 = no defaults */ \
+     "pdb=!pd?0:\"native\"===npFlav?2:ours?1:0," \
 -    "npFor=p=>\"*\"===p.slice(-1)?npTool.startsWith(p.slice(0,-1))||!!npFlav&&npFlav.startsWith(p.slice(0,-1))" \
 -    ":p===npTool||p===npFlav," \
 +    "npSrc=(" NP_OUR_TOOLS ".find(x=>x[0]===npTool)||[])[2]," \
@@ -395,16 +397,16 @@
      "npTr=" NP_WEB_TR "," \
      /* improves and needed_for are "<game> <reason>", and a translation swaps the reason */ \
      "npRe=(l,m)=>l&&m?l.map(v=>{const a=v.split(\" \")[0];return m[a]===undefined?v:a+\" \"+m[a]}):l," \
-@@ -1987,7 +1990,7 @@
+@@ -2160,7 +2163,7 @@
      "pick=f=>\"1\"===f(\"DXMT_METALFX_SPATIAL_SWAPCHAIN\")?(U.find(u=>u.data&&+u.data===pf(f(\"DXMT_CONFIG\")||\"\"))" \
      "||{data:String(pf(f(\"DXMT_CONFIG\")||\"\"))}).data:\"\"," \
      "pickFps=f=>pfp(f(\"DXMT_CONFIG\")||\"\");" \
--    "const npRows=ours?MSCXFeat:!npLv?[]:MSCXFeat.filter(f=>((npLv.m||[]).indexOf(npTool)>=0||npCw(f).indexOf(npTool)>=0)&&!f.rn&&(f.ty" \
-+    "const npRows=ours||managed?MSCXFeat:!npLv?[]:MSCXFeat.filter(f=>((npLv.m||[]).indexOf(npTool)>=0||npCw(f).indexOf(npTool)>=0)&&!f.rn&&(f.ty" \
-     "?/^NOTPROTON_ENV_/.test(f.k):f.rq||(f.ev||[]).length))," \
+-    "const npRows=ours?MSCXFeat:!npLv?[]:MSCXFeat.filter(f=>((npLv.m||[]).indexOf(npTool)>=0||npCw(f).indexOf(npTool)>=0)&&!f.rn&&(\"button\"===f.ty||(f.ty" \
++    "const npRows=ours||managed?MSCXFeat:!npLv?[]:MSCXFeat.filter(f=>((npLv.m||[]).indexOf(npTool)>=0||npCw(f).indexOf(npTool)>=0)&&!f.rn&&(\"button\"===f.ty||(f.ty" \
+     "?/^NOTPROTON_ENV_/.test(f.k):f.rq||(f.ev||[]).length)))," \
      "npP=g=>g.split(\"/\").map(s=>s.trim().replace(/ +/g,\" \"))," \
      "npGr=f=>f.gr||f.dep&&(npRows.find(x=>x.k===f.dep)||{}).gr||\"\"," \
-@@ -2156,13 +2159,16 @@
+@@ -2330,13 +2333,16 @@
      "return(0," RT ".jsx)(\"div\",{className:\"MSCXPanel\",children:(0," RT ".jsxs)(" RT ".Fragment," \
      "{children:[(0," RT ".jsx)(\"style\",{children:" NP_CX_OPTIONS_CSS "})].concat(npBody)})})}"
  
@@ -422,12 +424,12 @@
      "bd=" NP_CX_BUILDS ".find(x=>x.id===tn)" \
      "||ot&&" NP_CX_BUILDS ".find(x=>x.build===ot[1]&&x.runner===(fex?\"fex\":\"rosetta\"))||{}," \
      "lost=globalThis.MSCXDefaultsLost,DF=lost||!(tn===\"" NP_FALLBACK_TOOL "\"||ot)?{}:" \
-@@ -2175,7 +2181,7 @@
+@@ -2349,7 +2355,7 @@
      "if(!tc&&(t.unAppID<2147483648?(t.vecPlatforms||[]).indexOf(\"osx\")>=0" \
      ":!/\\.exe\"?$/i.test(t.strShortcutExe||\"\")))return null;" \
      "return MSCXPanel({fex,d3dm:!fex||!!bd.dm,xa:fex&&!!bd.xa,get:G,saved:g,set:L.s,clearUnused:1,dev:1,tool:tn,app:t.unAppID," \
--    "ours:tn===\"" NP_FALLBACK_TOOL "\"||!!ot," \
-+    "managed:hd,ours:!hd&&(tn===\"" NP_FALLBACK_TOOL "\"||!!ot)," \
+-    "ours:tn===\"" NP_FALLBACK_TOOL "\"||!!ot,pd:1," \
++    "managed:hd,ours:!hd&&(tn===\"" NP_FALLBACK_TOOL "\"||!!ot),pd:1," \
      "dflt:lost?null:k=>DF[k],target:(" NP_CX_TARGET ")(o,t.unAppID,t.strInstallFolder||\"\"),head:" \
      "typeof MSCXPrefixRow==\"function\"&&(0," RT ".jsx)(\"div\",{className:\"MSCXRow\",ref:e=>e&&MSCXPrefixRow(e,t.unAppID)},\"npstate\")" \
      "})}"

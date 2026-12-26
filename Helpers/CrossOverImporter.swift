@@ -49,10 +49,41 @@ enum CrossOverImporter {
 
     static var runtime: URL { SupportPaths.applicationSupport.appending(path: NotProtonComponents.runtime) }
 
-    // Only accept the exact 0.2.0 bridge alongside an older verified deployment.
+    static var priorBridge: URL {
+        SupportPaths.applicationSupport.appending(path: NotProtonComponents.priorRuntime + "/bridge")
+    }
+
+    // 1.3.1 and 1.2.9 used a different ARM64 ntdll and did not install a second
+    // Windows lsteamclient for ARM64. Never select those layouts for new builds.
+    static func priorBuild(_ build: RunnerBuild) -> RunnerBuild? {
+        guard build.releaseVersion.compare("20261211", options: .numeric) != .orderedDescending else { return nil }
+        guard build.flavor == "fex" else { return build }
+        let arm64 = [
+            "27.0.0.40921-fex": "5a93b5a009fcc4f60bf35010a2940bf37b18f93229b000456f093b9529a55956",
+            "27.0.0.41069-fex": "ef23d45b712b4dd5f5f4c5705f5c754505e2e337e63ee5ec2e1c44b4967e3fa7",
+            "27.0.0.41073-fex": "35968dd81d58ece666f03bcdcf6ca2643e13ef7e1490ba33c661ab9b52f14020",
+            "27.0.0.41303-fex": "c000c190de8495cb8466fbfb90ee006872d044e34bb796df638a40ca8347ede2",
+            "27.0.0.41428-fex": "252a0140c48da92d6773159a545736618988a66600868103e5f862da814cd701",
+        ]
+        guard let digest = arm64[build.id] else { return nil }
+        var expected = build.patchedNtdll
+        expected[.aarch64Windows] = digest
+        return RunnerBuild(bundleVersion: build.bundleVersion, releaseVersion: build.releaseVersion,
+                           flavor: build.flavor, loaderSHA256: build.loaderSHA256,
+                           cleanNtdll: build.cleanNtdll, patchedNtdll: expected, tools: build.tools)
+    }
+
+    // Only accept an exact prior bridge alongside an older verified deployment.
     // Unknown files or mixed generations never qualify for this exception.
     static func previousBridge(_ bridge: URL) -> Bool {
-        let known = [
+        let known = bridge == priorBridge ? [
+            "aarch64-unix-lsteamclient.so": "bff013ee68e0c4290080d4db9b8117e7777b4e79fb3804f923431e516fd6390d",
+            "i386-windows-lsteamclient.dll": "b4711d0300a7d14c641b3592ed9a87326e5930c3a0946a5470fc5c0ee699bb8c",
+            "npload.so": "4233ba41ddc2e42a5c8f4cfec5d16d39fb45eeb10ccf4861ceadfc6642168cc1",
+            "steam.exe": "ae99ecaf4ece57b4601d1b319280d1a884c1441dc1b45a7b2b0215ed732b9612",
+            "x86_64-unix-lsteamclient.so": "95bdafcf6175f9c10b2cbb7c15bd5c36945add71a8989f6272dd4a0f7e3a0e42",
+            "x86_64-windows-lsteamclient.dll": "f8ebb3974325c522403cc6ec44be204b8205eed23f9ae3ad60705fcc805d601c",
+        ] : [
             "aarch64-unix-lsteamclient.so": "54ee73427b04300416b876000971363b5798922c7ff4aa32ed3f262c8a8c047c",
             "i386-windows-lsteamclient.dll": "e5ca7b5df0b71c6574cd5c529156d2c51209208f5f9b28bf09562ca1d7529e70",
             "npload.so": "4233ba41ddc2e42a5c8f4cfec5d16d39fb45eeb10ccf4861ceadfc6642168cc1",
@@ -66,13 +97,23 @@ enum CrossOverImporter {
         }
     }
 
+    static func usesPreviousRuntime(_ build: RunnerBuild, root: URL) -> Bool {
+        guard let prior = priorBuild(build),
+              !fm.fileExists(atPath: runtime.appending(path: "bridge/wine/" + build.id).path) else { return false }
+        let hasPrivate = fm.fileExists(atPath: priorBridge.appending(path: "wine/" + build.id).path)
+        guard hasPrivate || build.bundleVersion != "27.0.0.41428" else { return false }
+        let bridge = hasPrivate ? priorBridge : SupportPaths.bridge
+        return previousBridge(bridge) &&
+            RunnerPatcher.verify(build: prior, root: root, bridge: bridge, priorLayout: true).isEmpty
+    }
+
     static func stageSupport(payload: URL, to staged: URL, existing: URL = runtime.appending(path: "bridge"),
                              downloads: URL = work.appending(path: "Valve downloads")) async throws {
         let bridge = staged.appending(path: "bridge")
         let source = try BridgePayload.locate(root: payload.appending(path: "bridge"))
         _ = try BridgePayload.stage(located: source, bridge: bridge)
         let manifest = try ValvePackageManifest.bundled()
-        let candidates = existing == runtime.appending(path: "bridge") ? [existing, SupportPaths.bridge] : [existing]
+        let candidates = existing == runtime.appending(path: "bridge") ? [existing, priorBridge, SupportPaths.bridge] : [existing]
         if let sourceBridge = candidates.first(where: { candidate in
             manifest.files.allSatisfy { Digest.sha256IfPresent(candidate.appending(path: $0.bridgePath)) == $0.sha256 }
         }) {
@@ -195,7 +236,7 @@ enum CrossOverImporter {
             } catch let rejection as StepFailure {
                 guard rejection.detail.contains("differs"), try Data(contentsOf: changed) == Data("foreign".utf8) else { throw rejection }
             }
-            print("Verified NotProton 1.3.1, Valve downloads, offline reuse, repeated publication and conflict preservation.")
+            print("Verified NotProton 1.3.3, Valve downloads, offline reuse, repeated publication and conflict preservation.")
             return
         }
 
@@ -225,12 +266,10 @@ enum CrossOverImporter {
                 newRunner = (dir, dest)
             } else { throw failure("A deployed build disappeared during import. Retry.") }
             try RunnerInstaller.verifyClone(build: build, root: root)
-            let previous = newRunner == nil && !build.id.hasPrefix("27.0.0.41428") &&
-                previousBridge(SupportPaths.bridge) &&
-                RunnerPatcher.verify(build: build, root: root, bridge: SupportPaths.bridge).isEmpty
+            let previous = newRunner == nil && usesPreviousRuntime(build, root: root)
             if !previous { _ = try NtdllPatcher.stage(build: build, runnerRoot: root, bridge: bridge) }
             if newRunner != nil { _ = try RunnerPatcher.install(build: build, root: root, bridge: bridge) }
-            let problems = RunnerPatcher.verify(build: build, root: root, bridge: previous ? SupportPaths.bridge : bridge)
+            let problems = previous ? [] : RunnerPatcher.verify(build: build, root: root, bridge: bridge)
             guard problems.isEmpty else { throw failure("Build \(build.id) failed verification. " + problems.joined(separator: "\n")) }
             let rows = SupportedRunners.tools(for: [build])
             guard !rows.isEmpty else { throw failure("This build has no supported translator on this macOS version.") }

@@ -1,7 +1,7 @@
 name: Build and test Mac manager
 on:
   push:
-    branches: [main, release/0.3.0]
+    branches: [main, release/0.4.0]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -16,7 +16,7 @@ on:
         default: xcode-27
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/release/0.3.0' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/release/0.4.0' }}
 permissions:
   contents: read
 jobs:
@@ -110,7 +110,7 @@ jobs:
   draft-release:
     # Stage a private candidate from the exact tested ZIP. Keep its target on
     # main so the final release can use the merged source without the branch notes.
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release/0.3.0')
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release/0.4.0')
     needs: [manager-features, mac]
     runs-on: ubuntu-latest
     permissions:

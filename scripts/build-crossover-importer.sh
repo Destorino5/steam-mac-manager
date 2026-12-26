@@ -2,8 +2,8 @@
 # Compile only the licensed runner and bridge preparation portions of the pinned upstream release.
 set -eu
 cd "$(dirname "$0")/.."
-src=${SMM_NOTPROTON_SOURCE:-$PWD/.build/source-notproton-1.3.1}
-rev=bbcf0fd9a6cc5474f9fb9659e8045f3d209eef27
+src=${SMM_NOTPROTON_SOURCE:-$PWD/.build/source-notproton-1.3.3}
+rev=afbe97f124e0089573dceffafc166545efd0b895
 out=$1
 kit=$PWD/.build/crossover-import-source
 prepare_sources() {
@@ -13,6 +13,12 @@ prepare_sources() {
     models='BridgePayload CrossOverLicense CrossOverSource InstallPayload NtdllPatcher RunnerPatcher SupportedRunner ValveFetcher ValvePackageManifest'
     for name in $models; do cp "$orig/Model/$name.swift" "$kit/selected/"; done
     for name in AtomicReplace Clean Digest FileLock PinnedDownload Shell StepFailure SupportPaths; do cp "$orig/Support/$name.swift" "$kit/selected/"; done
+    # The previous verified bridge predates the ARM64 Windows builtin. Keep all
+    # upstream verification for the files that generation actually installed.
+    sed '/static func verify(/,/return wrong/ {
+        s/bridge: URL = SupportPaths.bridge/bridge: URL = SupportPaths.bridge, priorLayout: Bool = false/
+        s/for builtin in builtins(in: root) {/for builtin in builtins(in: root) where !priorLayout || builtin.arch != "aarch64-windows" {/
+    }' "$orig/Model/RunnerPatcher.swift" > "$kit/selected/RunnerPatcher.swift"
     # Swift 6.2 in Swift 5 language mode needs the result type on this nested flatMap.
     sed 's/flatMap { build in/flatMap { build -> [InstalledTool] in/' "$orig/Model/SupportedRunner.swift" > "$kit/selected/SupportedRunner.swift"
     # Keep original implementations, leaving out stock registration, removal and GUI-only actions.

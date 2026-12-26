@@ -104,10 +104,11 @@ struct Integration {
         if inserted.isEmpty && !files.fileExists(atPath: installed.path) { return .absent }
         guard inserted == installed.path, let active = buildID(installed) else { return .other }
         let np = notProtonApp.appendingPathComponent("Contents/Resources/NotProtonApp_NotProtonApp.bundle/Contents/Resources/payload/notproton.dylib")
-        // LC_UUIDs of the signed arm64 providers in the pinned 1.2.9 and 1.3.1 archives.
+        // LC_UUIDs of the signed arm64 providers in the pinned 1.2.9, 1.3.1 and 1.3.3 archives.
         let previous = Data([0xc2, 0xc6, 0x27, 0x17, 0x7e, 0xdd, 0x35, 0x36, 0xa5, 0xde, 0xfc, 0xab, 0x44, 0x3d, 0x46, 0x15])
-        let released = Data([0x34, 0xcd, 0xb1, 0xa5, 0x65, 0x85, 0x36, 0x17, 0x87, 0xe8, 0x65, 0xad, 0x63, 0x48, 0x88, 0x13])
-        if active == released || active == previous || active == buildID(np) { return .notProton }
+        let december11 = Data([0x34, 0xcd, 0xb1, 0xa5, 0x65, 0x85, 0x36, 0x17, 0x87, 0xe8, 0x65, 0xad, 0x63, 0x48, 0x88, 0x13])
+        let released = Data([0xc6, 0x9c, 0x21, 0xff, 0x34, 0x2e, 0x3e, 0x19, 0xb0, 0xf1, 0x81, 0x1a, 0x4b, 0x7a, 0xdc, 0x20])
+        if active == released || active == december11 || active == previous || active == buildID(np) { return .notProton }
         if active == buildID(runtime.appendingPathComponent("steam/notproton.dylib")) { return .hadron }
         let versions = HadronVersions(config: self)
         if let builds = try? versions.staged(), builds.contains(where: {

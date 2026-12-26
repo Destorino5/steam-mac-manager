@@ -9,7 +9,7 @@ extension CrossOverImporter {
 
     static func inventory() throws -> [String: String] {
         let data = try Data(contentsOf: adapter.appending(path: "crossover-components.tsv"))
-        guard Digest.sha256(of: data) == "237b032936a59e73c3ef997c85e80c60edc76e84c6d3b8ec7a71baa0cc8e5438" else {
+        guard Digest.sha256(of: data) == "457f596b121808426c13877f765e15c19e117c2132d5f5f1ac5ff63826557366" else {
             throw failure("The bundled component inventory is damaged.")
         }
         var hashes = [String: String]()
@@ -92,13 +92,17 @@ extension CrossOverImporter {
         }
         let sharedBridge = "bridge_src=\"$np_support/bridge\""
         let privateBridge = "$HOME/Library/Application Support/" + NotProtonComponents.runtime + "/bridge"
-        // A 0.2.0 deployment may still need the old lsteamclient and steam.exe.
+        let priorBridge = "$HOME/Library/Application Support/" + NotProtonComponents.priorRuntime + "/bridge"
+        // Keep 0.2.0 (shared) and 0.3.0 (private) runners paired with their own bridge.
         // Select by verified build, including both translator choices on the ARM64 app.
         script = script.replacingOccurrences(of: sharedBridge, with: sharedBridge + """
 
         smm_bridge="\(privateBridge)"
+        smm_prior_bridge="\(priorBridge)"
         if [ -n "$np_build" ] && [ -d "$smm_bridge/wine/$np_build" ]; then
           bridge_src="$smm_bridge"
+        elif [ -n "$np_build" ] && [ -d "$smm_prior_bridge/wine/$np_build" ]; then
+          bridge_src="$smm_prior_bridge"
         fi
         """)
         script = "#!/bin/sh\n" + release.header + "\nsmm_payload=\"" + privatePayload + "\"\n" + String(script.dropFirst(required[0].count))
