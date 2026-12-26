@@ -3,7 +3,7 @@ set -eu
 source_dir=$1
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-cc "$source_dir/dylib/feats/conf.c" "$source_dir/dylib/tests/confdump.c" -lm -o "$work/confcheck"
+cc "$source_dir/dylib/feats/conf.c" "$source_dir/dylib/tests/confdump.c" "$source_dir/dylib/util/file.c" -lm -o "$work/confcheck"
 mkdir "$work/variants"
 cp -R Resources/adapter/plugins "$work/plugins"
 "$work/confcheck" "$work" > "$work/actual"

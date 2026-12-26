@@ -4,7 +4,7 @@
 
 Steam Mac Manager (SMM) brings Windows compatibility tools into the Mac Steam client. Install the tools in SMM, then choose a version and change settings in each game’s **Properties → Compatibility** page. Launch games from Steam and close SMM while you play.
 
-SMM supports **Protium**, **Hadron**, **Bridgeplay WineCX** and **CrossOver via NotProton**. You can keep multiple runtime versions, pin a game to a working build, follow the latest installed version, share local saves between tools, restore earlier saves and recover a whole game prefix.
+SMM supports **Protium**, **Hadron**, **Bridgeplay WineCX** and **CrossOver via NotProton**. You can keep multiple runtime versions, pin a game to a working build, follow the latest installed version, export game settings, share local saves between tools, restore earlier saves and recover a whole game prefix.
 
 ## Requirements
 
@@ -35,7 +35,7 @@ Open **Runtimes** and add one or more tools. SMM downloads and prepares the sele
 | **Bridgeplay WineCX** | **Manage WineCX…**, then stage an engine | WineCX 11.15 and 11.17 require macOS 26 or later and Rosetta 2. Each enabled engine appears alongside **SMM Bridgeplay WineCX Latest**. |
 | **CrossOver via NotProton** | **Add CrossOver App…** and select your activated app | Import requires macOS 15 or later and a supported CrossOver build. FEX and Rosetta have separate choices, with separate stable and Preview channels. **Import Existing Builds** also picks up supported builds already prepared by NotProton. |
 
-**CrossOver Preview 20261211** is supported through [NotProton 1.3.1](https://github.com/NotProtonNot/NotProton/releases/tag/v1.3.1). Get Preview from the [CodeWeavers Preview Center](https://www.codeweavers.com/preview) and activate it before import. The ARM64 build offers separate FEX and Rosetta choices. The x86 build offers Rosetta. On capable ARM64 builds the FEX panel shows **Graphics → D3DMetal** and **CPU Emulation → Emulation** with Automatic, FEX and CrossArch. SMM installs its own Steam integration. You can leave the standalone NotProton app uninstalled.
+**[CrossOver Preview 20261223 for ARM64](https://www.codeweavers.com/preview/download/crossover-preview-arm64-20261223.zip)** (build 27.0.0.41531) is supported through [NotProton 1.3.3](https://github.com/NotProtonNot/NotProton/releases/tag/v1.3.3). Get Preview from the [CodeWeavers Preview Center](https://www.codeweavers.com/preview) and activate it before import. The ARM64 build offers separate FEX and Rosetta choices on macOS 26 or later. Rosetta is also available on macOS 15. The x86 build offers Rosetta. On capable ARM64 builds the FEX panel shows **Graphics → D3DMetal** and **CPU Emulation → Emulation** with Automatic, FEX and CrossArch. SMM installs its own Steam integration. You can leave the standalone NotProton app uninstalled.
 
 **Latest** selects the highest staged or enabled version in that family. CrossOver Preview selects the newest imported preview date for the chosen translator. For example, **SMM CrossOver FEX Preview Latest** follows your imported FEX previews. Pinned games keep their selected build when you add a newer one. Stable FEX choices appear when a supported stable FEX build is available.
 
@@ -55,7 +55,7 @@ Steam’s **Launch Options** can stay empty unless a game needs specific argumen
 
 SMM updates and runtime updates have separate controls. If updated components need registering in Steam, the Status page explains when to quit Steam and sync them. The first upgrade from 0.1.0 requires downloading the new app manually.
 
-**Upgrading from 0.2.0** — Let Steam Cloud finish, quit Steam with **⌘Q** and open SMM. Let the tool refresh finish, or choose **Status → Sync Steam Compatibility Tools** if prompted. Under **Runtimes → CrossOver via NotProton**, choose **Update Components** to refresh the launcher or **Add CrossOver App…** to import your activated Preview and prepare components together. Pinned builds remain selectable.
+**Upgrading from 0.2.0 or 0.3.0** — Let Steam Cloud finish, quit Steam with **⌘Q** and open SMM. Let the tool refresh finish, or choose **Status → Sync Steam Compatibility Tools** if prompted. Under **Runtimes → CrossOver via NotProton**, choose **Update Components** to refresh the launcher or **Add CrossOver App…** to import your activated Preview and prepare components together. Pinned builds remain selectable.
 
 SMM checks upstream releases at startup. Use **Runtimes → Check for Updates** to refresh the list and **Download Updates** to fetch available updates. **Stage Release…** lets you keep selected Hadron and Protium versions side by side.
 
@@ -64,6 +64,17 @@ The **CrossOver via NotProton** card shows the prepared integration version and 
 Bridgeplay’s available WineCX engines follow the versions supported by SMM’s Bridgeplay integration. Disabling an engine keeps its local copy available for later reuse.
 
 If new choices are missing from Steam, quit Steam, choose **Status → Sync Steam Compatibility Tools** and reopen Steam. If another tool’s installer has taken over Steam’s integration, run **Set Up Steam…** again.
+
+## Share a game’s compatibility settings
+
+1. In Steam, choose an explicit SMM tool under **Properties → Compatibility** and set the controls you want. Launch the game once to create a prefix. Close it and quit Steam with **⌘Q**.
+2. In SMM, open **Prefixes → Game Settings…** beside the game title. Select a Steam account if prompted. Choose **Export Settings…**, review the list and use **Save JSON…**.
+3. On the destination Mac, set up SMM and the required runtime. Launch the same game once to make it appear in Prefixes. Quit Steam, open **Game Settings… → Import Settings…** and choose the JSON file.
+4. Check the required tool and the changes, including any settings returning to their defaults. Choose **Apply Settings** and reopen Steam.
+
+The file contains the Steam App ID, SMM tool ID, format version and supported per-game overrides. It works with Hadron, Bridgeplay WineCX, Protium and CrossOver. An exact pin requires the matching installed build. A **Latest** choice follows that Mac’s newest matching build. CrossOver Preview, stable, FEX and Rosetta stay distinct. Each Mac keeps its own global defaults.
+
+Steam shares the tool selection across accounts on the same Mac. Launch options are account-specific. The export leaves out account details, paths, custom commands, plugin settings, game files, prefixes and saves. SMM preserves ordinary local arguments and stops if it cannot safely edit a custom command. Original Steam files are backed up under ~/Library/Application Support/Steam Mac Manager/Game Settings Backups/. Keep these backups private.
 
 ## Saves and game prefixes
 

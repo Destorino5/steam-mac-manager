@@ -103,9 +103,28 @@ struct SteamMigration {
     }
 
     static func rewriteMappings(_ data: Data, _ replacements: [String: String], observe: ((String) -> Void)? = nil) throws -> Data {
+        var changes = [(Range<Int>, [UInt8])]()
+        try SteamKeyValues.scan(data) { stack, field, word, range, _ in
+            if field == "name", stack.count >= 2, stack[stack.count-2] == "compattoolmapping",
+               let app = stack.last, !app.isEmpty, app.utf8.allSatisfy({ (48...57).contains($0) }) {
+                observe?(word)
+                if let next = replacements[word], word != next { changes.append((range, Array(next.utf8))) }
+            }
+        }
+        var result = data
+        for (range, replacement) in changes.reversed() { result.replaceSubrange(range, with: replacement) }
+        return result
+    }
+}
+
+// Shared read-only scanner. Offsets refer to the original bytes, including
+// the BOM. Callers can edit one value without reformatting other Steam data.
+enum SteamKeyValues {
+    static func scan(_ data: Data, objectEnd: (([String], Int) throws -> Void)? = nil,
+                     value: ([String], String, String, Range<Int>, Bool) throws -> Void) throws {
         let bytes = Array(data)
-        var i = bytes.starts(with: [0xef, 0xbb, 0xbf]) ? 3 : 0, stack = [String](), key: String?, changes = [(Range<Int>, [UInt8])]()
-        func invalid() -> ManagerError { ManagerError("Steam’s config.vdf could not be parsed. Its contents were kept.") }
+        var i = bytes.starts(with: [0xef, 0xbb, 0xbf]) ? 3 : 0, stack = [String](), key: String?
+        func invalid() -> ManagerError { ManagerError("A Steam settings file could not be parsed. Its contents were kept.") }
         while i < bytes.count {
             let c = bytes[i]
             if [9,10,13,32].contains(c) { i += 1; continue }
@@ -114,11 +133,12 @@ struct SteamMigration {
                 continue
             }
             if c == 123 {
-                guard let parent = key else { throw invalid() }
+                guard let parent = key, stack.count < 96 else { throw invalid() }
                 stack.append(parent.lowercased()); key = nil; i += 1; continue
             }
             if c == 125 {
                 guard !stack.isEmpty, key == nil else { throw invalid() }
+                if let objectEnd { try objectEnd(stack, i) }
                 stack.removeLast(); i += 1; continue
             }
             let quoted = c == 34
@@ -138,17 +158,10 @@ struct SteamMigration {
             if quoted { i += 1 }
             let word = String(decoding: bytes[range], as: UTF8.self)
             if let field = key {
-                if field.lowercased() == "name", stack.count >= 2, stack[stack.count-2] == "compattoolmapping",
-                   let app = stack.last, !app.isEmpty, app.utf8.allSatisfy({ (48...57).contains($0) }) {
-                    observe?(word)
-                    if let next = replacements[word], word != next { changes.append((range, Array(next.utf8))) }
-                }
+                try value(stack, field.lowercased(), word, range, quoted)
                 key = nil
             } else { key = word }
         }
         guard key == nil, stack.isEmpty else { throw invalid() }
-        var result = data
-        for (range, replacement) in changes.reversed() { result.replaceSubrange(range, with: replacement) }
-        return result
     }
 }

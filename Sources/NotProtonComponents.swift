@@ -4,11 +4,12 @@ import Foundation
 struct NotProtonComponents: Equatable {
     let version: String
     let digest: String
-    static let baseline = Self(version: "1.3.1", digest: "b07813a4a9f354003c2ad76c82855fb4f08b025e8c71862f7392db32b790161e")!
+    static let baseline = Self(version: "1.3.3", digest: "833d0a4213a31f371323cf7329ea8ff55f41b3d440c565ff9067867b704a7bef")!
     static let marker = "# SMM NotProton components "
     static let cache = "Steam Mac Manager/CrossOver Imports/Components"
     // Only builds verified with this bridge generation use the private runtime.
-    static let runtime = "Steam Mac Manager/CrossOver Imports/Runtime-1.3.1"
+    static let priorRuntime = "Steam Mac Manager/CrossOver Imports/Runtime-1.3.1"
+    static let runtime = "Steam Mac Manager/CrossOver Imports/Runtime-1.3.3"
     static let bundle = "NotProtonApp_NotProtonApp.bundle"
 
     init?(version: String, digest: String) {

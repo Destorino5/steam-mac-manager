@@ -55,9 +55,9 @@ struct Release: Decodable {
     }
 
     // Known-compatible fallback for first use when newer releases cannot be prepared.
-    static let crossOverComponents = Release(tag_name: "v1.3.1", assets: [
-        Asset(name: "NotProton.zip", browser_download_url: URL(string: "https://github.com/NotProtonNot/NotProton/releases/download/v1.3.1/NotProton.zip")!,
-              digest: "sha256:b07813a4a9f354003c2ad76c82855fb4f08b025e8c71862f7392db32b790161e")
+    static let crossOverComponents = Release(tag_name: "v1.3.3", assets: [
+        Asset(name: "NotProton.zip", browser_download_url: URL(string: "https://github.com/NotProtonNot/NotProton/releases/download/v1.3.3/NotProton.zip")!,
+              digest: "sha256:833d0a4213a31f371323cf7329ea8ff55f41b3d440c565ff9067867b704a7bef")
     ])
 
     static let bridgeplayRuntime = Release(tag_name: "v" + BridgeplayBuild.upstream, assets: [

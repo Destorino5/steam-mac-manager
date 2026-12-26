@@ -223,17 +223,24 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     try check(!files.fileExists(atPath: config.tool.path), "no global runtime entry")
 
     // Independent dates per translator. A numeric stable version never enters either preview family.
-    let newer = "27.0.0.41428-fex"
-    try deploy("notproton-fex-41428", newer, "fex", "CrossOver 2026 12 11-ARM64 - FEX")
+    let dec11 = "27.0.0.41428-fex"
+    try deploy("notproton-fex-41428", dec11, "fex", "CrossOver 2026 12 11-ARM64 - FEX")
     try deploy("notproton-x86", "27.0.0.41303", "rosetta", "CrossOver 2026 11 11-X86 - Rosetta")
     try deploy("notproton-stable10", "26.10.0.5", "rosetta", "CrossOver 26.10")
     try deploy("notproton-stable9", "26.9.0.90", "rosetta", "CrossOver 26.9")
-    try cross("fex-preview-latest", newer, "fex")
+    try cross("fex-preview-latest", dec11, "fex")
     try cross("rosetta-preview-latest", fx, "rosetta")
     try cross("rosetta-stable-latest", "26.10.0.5", "rosetta")
-    try deploy("notproton-fex-rosetta-41428", newer, "rosetta", "CrossOver 2026 12 11-ARM64 - Rosetta")
+    try deploy("notproton-fex-rosetta-41428", dec11, "rosetta", "CrossOver 2026 12 11-ARM64 - Rosetta")
     try deploy("notproton-preview-41428", "27.0.0.41428", "rosetta", "CrossOver 2026 12 11-X86 - Rosetta")
-    try cross("rosetta-preview-latest", newer, "rosetta")
+    try cross("rosetta-preview-latest", dec11, "rosetta")
+    let dec23 = "27.0.0.41531-fex"
+    try deploy("notproton-fex-41531", dec23, "fex", "CrossOver 2026 12 23 - ARM64")
+    try cross("fex-preview-latest", dec23, "fex")
+    try cross("rosetta-preview-latest", dec11, "rosetta")
+    try deploy("notproton-fex-rosetta-41531", dec23, "rosetta", "CrossOver 2026 12 23 - ARM64 - Rosetta")
+    try deploy("notproton-preview-41531", "27.0.0.41531", "rosetta", "CrossOver 2026 12 23 - X86 - Rosetta")
+    try cross("rosetta-preview-latest", dec23, "rosetta")
     try cross("fex-preview-" + fx, fx, "fex")
     try check(!files.fileExists(atPath: tools.appendingPathComponent("smm-proton-cx-fex-stable-latest").path), "stable FEX absent before deployment")
     try deploy("notproton-stable-fex", "27.1.0.5", "fex", "CrossOver 27.1 - FEX")
@@ -247,12 +254,15 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     try checkPanelInventory(registration.desired())
     try cross("fex-stable-latest", "27.1.0.5", "fex")
     try cross("fex-stable-27.1.0.5", "27.1.0.5", "fex")
-    try cross("fex-preview-" + newer, newer, "fex")
-    try cross("rosetta-preview-" + newer, newer, "rosetta")
+    try cross("fex-preview-" + dec23, dec23, "fex")
+    try cross("rosetta-preview-" + dec23, dec23, "rosetta")
+    try cross("rosetta-preview-27.0.0.41531", "27.0.0.41531", "rosetta")
+    try cross("fex-preview-" + dec11, dec11, "fex")
+    try cross("rosetta-preview-" + dec11, dec11, "rosetta")
     try cross("rosetta-preview-27.0.0.41428", "27.0.0.41428", "rosetta")
     try cross("rosetta-preview-27.0.0.41303", "27.0.0.41303", "rosetta")
     let panelDir = tools.appendingPathComponent("smm-proton-cx-fex-preview-latest")
-    try check(try String(contentsOf: panelDir.appendingPathComponent("build"), encoding: .utf8) == newer + "\n", "Latest panel metadata updated on sync")
+    try check(try String(contentsOf: panelDir.appendingPathComponent("build"), encoding: .utf8) == dec23 + "\n", "Latest panel metadata updated on sync")
     // Loss of the exact pin must fail closed, while the surviving Latest keeps its own family.
     // Remove every stock tool. The licensed deployments and their TSV remain.
     for entry in try files.contentsOfDirectory(at: upstreamTools, includingPropertiesForKeys: nil) where entry.lastPathComponent.hasPrefix("notproton") {
@@ -284,7 +294,7 @@ func checkSteamChoices(config: Integration, first: String, second: String, stage
     try check(try launch("smm-proton-cx-fex-preview-" + fx, gameA).0 != 0, "missing pin cannot silently launch Rosetta or another FEX build")
     _ = try registration.sync {}
     try check(try launch("smm-proton-cx-fex-preview-" + fx, gameA).0 != 0, "unavailable pin keeps its Steam identity after sync")
-    try cross("fex-preview-latest", newer, "fex")
+    try cross("fex-preview-latest", dec23, "fex")
     let foreign = tools.appendingPathComponent("another-authors-tool/note")
     try write("mine", foreign)
     let extra = panelDir.appendingPathComponent("personal")

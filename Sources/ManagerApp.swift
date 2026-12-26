@@ -503,6 +503,7 @@ enum Pane: String, CaseIterable, Identifiable {
 
 struct ManagerWindow: View {
     @State private var managedPrefix: GamePrefix?
+    @State private var settingsFor: PrefixGame?
     @State private var historyFor: GamePrefix?
     @ObservedObject var manager: Manager
     @ObservedObject var updates: AppUpdates
@@ -525,6 +526,7 @@ struct ManagerWindow: View {
             .alert("Steam Mac Manager", isPresented: Binding(get: { manager.message != nil }, set: { if !$0 { manager.message = nil } })) {
                 Button("OK") { manager.message = nil }
             } message: { Text(manager.message ?? "") }
+            .sheet(item: $settingsFor) { game in GameSettingsView(manager: manager, game: game) }
             .sheet(item: $historyFor) { prefix in
                 PreviousSavesView(manager: manager, sharing: LocalGameSaves(game: prefix.state, support: manager.support), family: prefix.family)
             }
@@ -757,6 +759,7 @@ struct ManagerWindow: View {
                             Text("App \(game.appID) · \(game.libraryLabel)").font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                         }
                         Spacer()
+                        Button("Game Settings…") { settingsFor = game }.disabled(manager.busy != nil || game.live.isEmpty)
                         Button("Diagnostics…") { manager.prepareDiagnostics(game: game) }.disabled(manager.busy != nil)
                     }
                     if let prefix = game.live.first { sharingStatus(prefix) }
@@ -830,6 +833,181 @@ struct ManagerWindow: View {
                 }.fixedSize().disabled(manager.busy != nil)
             }
         }.controlSize(.regular)
+    }
+}
+
+private struct GameSettingsView: View {
+    @ObservedObject var manager: Manager
+    let game: PrefixGame
+    @Environment(\.dismiss) private var dismiss
+    @State private var accounts = [String]()
+    @State private var account = ""
+    @State private var working = false
+    @State private var problem: String?
+    @State private var review: GameSettingsStore.Review?
+    @State private var exporting: GameProfile?
+    @State private var exportTitle = ""
+    @State private var omitted = false
+
+    private var store: GameSettingsStore {
+        GameSettingsStore(support: manager.support, appID: game.appID, account: account)
+    }
+
+    private func preview(file: URL?) {
+        problem = nil
+        let source = store, tools = manager.steamChoices
+        working = true
+        Task {
+            defer { working = false }
+            do {
+                try requireSteamClosed()
+                if let file {
+                    review = try await Task.detached {
+                        let data = try GameSettingsStore.readFile(file, max: 16_384)
+                        return try source.review(data, resolve: tools.profileTool)
+                    }.value
+                } else {
+                    let (profile, tool, skipped) = try await Task.detached {
+                        try source.export(resolve: tools.profileTool)
+                    }.value
+                    exporting = profile
+                    exportTitle = tool.title
+                    omitted = skipped
+                }
+            } catch { problem = error.localizedDescription }
+        }
+    }
+
+    private func choose() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Review"
+        if panel.runModal() == .OK, let file = panel.url { preview(file: file) }
+    }
+
+    private func save(_ profile: GameProfile) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "SMM-\(game.appID)-settings.json"
+        panel.prompt = "Export"
+        guard panel.runModal() == .OK, let file = panel.url else { return }
+        do {
+            try profile.encoded().write(to: file, options: .atomic)
+            dismiss()
+            NSWorkspace.shared.activateFileViewerSelecting([file])
+        } catch { problem = error.localizedDescription }
+    }
+
+    private func apply(_ plan: GameSettingsStore.Review) {
+        let source = store, tools = manager.steamChoices
+        let state = DefaultState(root: game.root)
+        let sharing = LocalGameSaves(game: state, support: manager.support)
+        dismiss()
+        manager.activity("Applying game settings…") {
+            let backup = try await Task.detached {
+                try requireSteamClosed()
+                return try sharing.locked {
+                    try state.offline(includeHadron: true) {
+                        for family in [SaveFamily.protium, .bridgeplay] {
+                            let prefix = family.prefix(state.root)
+                            if try DefaultState.type(prefix) == .typeDirectory { try DefaultState.requireIdleWine(prefix) }
+                        }
+                        return try source.apply(plan, resolve: tools.profileTool, requireClosed: requireSteamClosed)
+                    }
+                }
+            }.value
+            guard let backup else { return "The settings already match." }
+            return "Applied \(plan.tool.title). Reopen Steam to check Properties → Compatibility. Original settings are in \(backup.path)."
+        }
+    }
+
+    @ViewBuilder private var start: some View {
+        Text("Quit Steam and close the game first. Export a tool choice and its per-game controls, or review a settings file for this game.")
+        if accounts.count > 1 {
+            Picker("Steam account", selection: $account) {
+                Text("Select an account").tag("")
+                ForEach(accounts, id: \.self) { Text($0).tag($0) }
+            }
+        }
+        Text("Steam shares the tool choice across accounts on this Mac. Launch options belong to the selected account.")
+            .font(.callout).foregroundStyle(.secondary)
+        HStack {
+            Button("Export Settings…") { preview(file: nil) }
+            Button("Import Settings…") { choose() }
+            if working { ProgressView().controlSize(.small) }
+        }.disabled(account.isEmpty || working)
+    }
+
+    private func controls(_ keys: [String], before: [String: String]?, after: [String: String]) -> some View {
+        ScrollView {
+            VStack(spacing: 8) {
+                ForEach(keys, id: \.self) { key in
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(ProfileControl.label(key) ?? key)
+                        Spacer()
+                        if let before {
+                            Text(ProfileControl.display(before[key])).foregroundStyle(.secondary)
+                            Image(systemName: "arrow.right").foregroundStyle(.secondary)
+                        }
+                        Text(ProfileControl.display(after[key])).fontWeight(.medium)
+                    }
+                }
+            }.padding(.trailing, 8)
+        }.frame(height: min(190, CGFloat(keys.count) * 34))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label("Game Settings", systemImage: "slider.horizontal.3").font(.headline)
+            Text(game.title).font(.title2.bold()).lineLimit(2)
+            Text("Steam App \(game.appID)").foregroundStyle(.secondary)
+            Divider()
+            if let plan = review {
+                Text("Review import").font(.headline)
+                if plan.previousTool != plan.tool.id {
+                    Text("Current tool · " + (plan.previousTool.isEmpty ? "Steam default" : GameProfile.toolLabel(plan.previousTool)))
+                        .foregroundStyle(.secondary).lineLimit(2)
+                }
+                Text("Required tool · \(plan.tool.title)").fontWeight(.medium)
+                if plan.tool.pin == nil { Text("Latest follows the newest matching build installed on this Mac.").font(.callout) }
+                if !plan.changedKeys.isEmpty {
+                    controls(plan.changedKeys, before: plan.current, after: plan.profile.settings)
+                } else { Text("The supported controls already match.").foregroundStyle(.secondary) }
+                Text("Account \(plan.account) · Only this game changes. SMM keeps other game arguments and backs up the affected Steam files before applying.")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else if let profile = exporting {
+                Text("Export · \(exportTitle)").font(.headline)
+                if profile.settings.isEmpty { Text("Tool choice only. No portable overrides were found.") }
+                else { controls(profile.settings.keys.sorted(), before: nil, after: profile.settings) }
+                if omitted { Text("Other launch options and settings are excluded.").font(.callout) }
+                Text("The JSON contains only the App ID, tool ID and controls shown here. Account details, saves and custom commands stay on this Mac.")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else { start }
+            if let problem { Text(problem).foregroundStyle(.orange).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+            Divider()
+            HStack {
+                if review != nil || exporting != nil {
+                    Button("Back") { review = nil; exporting = nil; problem = nil }
+                }
+                Spacer()
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                if let plan = review {
+                    Button(plan.changed ? "Apply Settings" : "Already Applied") { apply(plan) }
+                        .buttonStyle(.borderedProminent).disabled(!plan.changed || manager.busy != nil)
+                } else if let exporting {
+                    Button("Save JSON…") { save(exporting) }.buttonStyle(.borderedProminent)
+                }
+            }
+        }
+        .padding(24).frame(width: 550)
+        .onAppear {
+            do {
+                accounts = try GameSettingsStore.accounts(in: manager.support)
+                if accounts.count == 1 { account = accounts[0] }
+                if accounts.isEmpty { problem = "No local Steam accounts found. Sign in to Steam, then quit it and try again." }
+            } catch { problem = error.localizedDescription }
+        }
     }
 }
 

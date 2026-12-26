@@ -18,5 +18,5 @@ tools = notproton-rosetta-*
 env = SMM_TEST_ROSETTA=1
 CONF
 cc -D_GNU_SOURCE -O1 -I"$source_dir" -I"$source_dir/dylib" tests/panel-fixture.c \
-    "$source_dir/dylib/feats/conf.c" "$source_dir/dylib/util/file.c" -o "$work/panel"
+    "$source_dir/dylib/feats/conf.c" "$source_dir/dylib/feats/defaults.c" "$source_dir/dylib/util/file.c" -o "$work/panel"
 node tests/test-panel.js "$source_dir" "$work/panel" "$work/profile"
