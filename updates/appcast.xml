@@ -41,8 +41,24 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
       <link>https://github.com/Destorino5/steam-mac-manager/releases/tag/v0.3.0</link>
       <enclosure url="https://github.com/Destorino5/steam-mac-manager/releases/download/v0.3.0/SteamMacManager-0.3.0-arm64.zip" length="6208852" type="application/octet-stream" sparkle:edSignature="x5DD6rPXslXgu3ESqsiG2j2/fwlOlb/gfwH9Z/hAMM/sY6LUKCkLNNv+ddnXpJ6ffvvvLRtjyiGOKtFWW6upAw=="></enclosure>
     </item>
+    <item>
+      <title>Steam Mac Manager 0.4.0</title>
+      <pubDate>Sat, 26 Dec 2026 10:59:53 +0000</pubDate>
+      <sparkle:version>400100</sparkle:version>
+      <sparkle:shortVersionString>0.4.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description>&lt;h2&gt;Steam Mac Manager 0.4.0&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;Game Settings&lt;/strong&gt; lets you export a game's selected tool and supported compatibility controls. Open Prefixes, choose Game Settings and review changes before importing. Steam settings are backed up first. Custom commands, saves and account details stay local.&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;CrossOver via NotProton 1.3.3&lt;/strong&gt; adds Preview 20261223. FEX and Rosetta keep separate dated and Latest choices. Earlier builds retain their own runtime files.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;Let Steam Cloud finish and quit Steam. Open SMM to refresh the compatibility tools, then use Add CrossOver App to import your activated Preview.&lt;/p&gt;
+&lt;p&gt;&lt;a href="https://github.com/Destorino5/steam-mac-manager/releases/tag/v0.4.0"&gt;Open release page&lt;/a&gt;&lt;/p&gt;</description>
+      <link>https://github.com/Destorino5/steam-mac-manager/releases/tag/v0.4.0</link>
+      <enclosure url="https://github.com/Destorino5/steam-mac-manager/releases/download/v0.4.0/SteamMacManager-0.4.0-arm64.zip" length="6370196" type="application/octet-stream" sparkle:edSignature="gcPskNCoxSXH5DIYHuxLOyG0wupTTa0vs7MHzYeClJt/8c0cqXToNk4NfB9qdcmROVX3EC7uF0q0VlEbJGwyDg=="></enclosure>
+    </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: KufIVA4UcgMS7Xd6bM4itcYCLcHLItl41FV6XIXfp3od2JqiQDnwOENjK7wNNpGxkSQzSSQRVC2ur0HW73uIDA==
-length: 4252
+edSignature: FLWFyCHdczM5sYoapjh0MwvYnyzzZP4EJwXlEj0+ZiJFt9SyDNG0H9ye8j7BRhnhquRKCy6z+F0YLRpfxzgvCQ==
+length: 5861
 -->

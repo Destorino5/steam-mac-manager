@@ -1,43 +1,215 @@
-name: Publish verified Steam Mac Manager 0.4.0
+name: Build and test Mac manager
 on:
   push:
-    branches: [release/0.4.0]
-    paths: [.github/workflows/build.yml]
+    branches: [main, release/0.4.0]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      runtime_images:
+        description: Run additional official-image checks on a compatible Apple Silicon Mac
+        type: boolean
+        default: false
+      runtime_runner:
+        description: Runner label for macOS 27 with Rosetta and the runtime requirements installed
+        type: string
+        default: xcode-27
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/release/0.4.0' }}
 permissions:
   contents: read
 jobs:
-  publish:
-    if: github.repository == 'Destorino5/steam-mac-manager' && github.event.before == 'bb5439f302264237480a7409d2c16a270953c99d'
+  manager-features:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify game settings, grouping, diagnostics, storage cleanup and update metadata
+        run: bash tests/test-manager-features.sh
+      - name: Check the pinned CrossOver importer compiles with this SDK
+        run: |
+          sh scripts/prepare-provider.sh --fixtures
+          sh scripts/build-crossover-importer.sh .build/CrossOverImporter --sources
+          xcrun swiftc -swift-version 5 -enable-bare-slash-regex -parse-as-library -typecheck .build/crossover-import-source/selected/*.swift
+      - name: Compile the app with the pinned Sparkle framework
+        run: |
+          sh scripts/prepare-sparkle.sh
+          xcrun swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos14.0 -F .build/sparkle -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks Sources/*.swift -o .build/SteamMacManager
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Broyojo/hadron
+          ref: b2733f9a58915c2c9af6f11147b2000ed1147244
+          path: .build/upstream-hadron
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: Build the standalone provider and corresponding source
+        run: sh scripts/prepare-provider.sh
+      - name: Verify the runner and the released plugin grammar
+        run: |
+          sh tests/test-runner.sh
+          sh tests/test-hadron-switch.sh .build/upstream-hadron
+          sh tests/test-descriptor.sh .build/steam-provider-source
+          sh tests/test-panel.sh .build/steam-provider-source
+      - uses: actions/checkout@v4
+        with:
+          ref: bc53eadff129c1d7e5e8ec8bed5a6ffd500046a1
+          path: .build/alpha7
+          sparse-checkout: Resources/adapter
+          persist-credentials: false
+      - name: Obtain the signed Valve launcher for setup and restore checks
+        run: sh tests/valve-launcher.sh .build/Valve-Steam.app
+      - name: Exercise registration, recovery, package selection and prefixes
+        run: |
+          np=.build/steam-provider-source
+          python3 "$np/dylib/embed_script.py" "$np/dylib/feats/compat_run.sh" .build/compat_run.h RUN_SCRIPT
+          python3 "$np/dylib/embed_script.py" "$np/dylib/feats/native_run.sh" .build/native_run.h NATIVE_RUN_SCRIPT
+          xcrun clang -std=c17 -I"$np" -I"$np/dylib" -I.build tests/steam-tool-inventory.c -o .build/steam-tool-inventory
+          sh scripts/build-fex-runner.sh .build/fex-runner native
+          xcrun clang -Wall -Wextra -Werror -O2 Helpers/HadronEntry.c Helpers/ManagedChild.c -o .build/hadron-entry
+          /usr/bin/codesign --force --sign - .build/hadron-entry
+          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,NotProtonComponents,BridgeplayBuild,ProtiumVersions,Prefixes,DefaultState,HoloCureSaves,SaveLocations,LocalGameSaves,FEXCheck,FEXRegistry,FEXTool,SteamProvider,PrivateCrossOver,SteamMigration,SteamChoices,SteamChoiceRegistration,HadronDiskImage,HadronVersions}.swift tests/{ProviderFixture,LegacyFixture,CoreChecks,NotProtonUpdateChecks,DefaultStateChecks,HoloCureSaveChecks,LocalSaveChecks,HadronVersionChecks,SteamChoiceChecks}.swift -o .build/core-checks
+          .build/core-checks
+      - name: Check registered Protium pins, arguments and save handover
+        run: |
+          for version in 0.6.2 0.7.0; do
+            curl -fsSL --retry 2 "https://codeload.github.com/0xLeathery/protium/tar.gz/refs/tags/v$version" -o "$RUNNER_TEMP/protium-$version.tar.gz"
+            tar -xzf "$RUNNER_TEMP/protium-$version.tar.gz" -C "$RUNNER_TEMP" "protium-$version/macos"
+          done
+          python3 tests/test-protium-runtime.py .build/fex-runner "$RUNNER_TEMP/protium-0.6.2/macos" "$RUNNER_TEMP/protium-0.7.0/macos"
+      - name: Build and verify the Apple Silicon app
+        run: SMM_PROVIDER_BUILT=1 sh scripts/package.sh
+      - name: Verify the offline kit contains both matching helper sources
+        run: |
+          python3 scripts/make-mac-build-kit.py
+          mkdir -p "$RUNNER_TEMP/kit"
+          cp dist/*-MacBuildKit.zip* "$RUNNER_TEMP/kit/"
+          cd "$RUNNER_TEMP/kit"
+          shasum -a 256 -c *.sha256
+          unzip -q ./*.zip
+          cd "SteamMacManager-$(cat "$GITHUB_WORKSPACE/VERSION")-MacBuildKit"
+          SMM_PROVIDER_BUILT=1 SMM_IMPORTER_SOURCES_READY=1 SMM_BRIDGEPLAY_SOURCES_READY=1 sh scripts/package.sh
+      - name: Verify the importer against the official component archive
+        run: sh tests/test-crossover-import.sh
+      - name: Prepare the compiled release for local Keychain signing
+        run: python3 scripts/make-signing-kit.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SteamMacManager-arm64
+          if-no-files-found: error
+          path: dist/*
+  draft-release:
+    # Stage a private candidate from the exact tested ZIP. Keep its target on
+    # main so the final release can use the merged source without the branch notes.
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release/0.4.0')
+    needs: [manager-features, mac]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     permissions:
+      actions: read
       contents: write
     steps:
-      - name: Confirm the tested commit, release notes and four draft assets, then publish
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: SteamMacManager-arm64
+          path: dist
+      - name: Create a stable draft without publishing or replacing assets
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE: 'f144c0709cfd7c09a25d261472856e7cc07f378b'
-          EXPECTED: '{"SteamMacManager-0.4.0-arm64.zip":[945892828,6370196,"sha256:54ee8bffa502ae95abc677b7190a2365f8531bec127f9fd540d882789b263c4b","uploaded"],"SteamMacManager-0.4.0-arm64.zip.sha256":[945892831,98,"sha256:1dbb3c7530268e2978330bce4fc49a68869375cf7a48b286800c9dc5979bc716","uploaded"],"SteamMacManager-0.4.0-MacBuildKit.zip":[945892824,18794074,"sha256:8e098ffbad6f25e71a32b7de5d33c22d5be92a1bfb6d1d522024cde67d4cf630","uploaded"],"SteamMacManager-0.4.0-MacBuildKit.zip.sha256":[945892825,104,"sha256:c2b50629ffc6176a7a699433a18d7512d2a4707c15436c6ee8a811ea08ca7c5d","uploaded"]}'
         shell: bash
         run: |
           set -euo pipefail
-          repo="repos/$GITHUB_REPOSITORY"
-          release="$repo/releases/498304351"
-          test "$(gh api "$repo/git/ref/heads/main" --jq .object.sha)" = "$SOURCE"
-          test "$(gh api "$repo/git/commits/$SOURCE" --jq .tree.sha)" = "d38bb7a59c1fac8336f288bf2b5eb18f2c72f356"
-          test "$(gh api "$repo/actions/runs/51932970033" --jq '.head_sha + ":" + .conclusion')" = "4e852539aaa99a931121ffa897d7c5b27ac83e48:success"
-          gh api "$release" > draft.json
-          jq -e --argjson expected "$EXPECTED" '
-            .draft == true and .prerelease == false and .id == 498304351 and
-            .tag_name == "v0.4.0" and .name == "Steam Mac Manager 0.4.0" and
-            .target_commitish == "main" and (.assets | length) == 4 and
-            (.assets | map({key: .name, value: [.id, .size, .digest, .state]}) | from_entries) == $expected
-          ' draft.json
-          gh api "$repo/contents/updates/release-notes.md?ref=$SOURCE" --jq .content | base64 --decode > notes.md
-          jq -e --rawfile notes notes.md '(.body | gsub("\\s+$";"")) == ($notes | gsub("\\s+$";""))' draft.json
-          gh api "$repo/git/matching-refs/tags/v0.4.0" | jq -e 'all(.[]; .ref != "refs/tags/v0.4.0")'
-          gh api --method PATCH "$release" -f target_commitish="$SOURCE" -F draft=false -F prerelease=false -f make_latest=true > published.json
-          jq -e '.draft == false and .prerelease == false and .tag_name == "v0.4.0"' published.json
-          jq -r .html_url published.json
-          test "$(gh api "$repo/commits/v0.4.0" --jq .sha)" = "$SOURCE"
-          test "$(gh api "$repo/releases/latest" --jq .id)" = 498304351
+          version=$(cat VERSION)
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Development builds do not create releases."
+            exit 0
+          fi
+          tag="v$version"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft >/dev/null 2>&1; then
+            echo "Release $tag already exists; its state and assets were kept." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          app="dist/SteamMacManager-$version-arm64.zip"
+          kit="dist/SteamMacManager-$version-MacBuildKit.zip"
+          (cd dist && sha256sum -c "${app##*/}.sha256" "${kit##*/}.sha256")
+          target="$GITHUB_SHA"
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            [[ "$GITHUB_REF" == "refs/heads/release/$version" ]] || exit 1
+            target=main
+          fi
+          gh release create "$tag" "$app" "$app.sha256" "$kit" "$kit.sha256" \
+            --repo "$GITHUB_REPOSITORY" --target "$target" --draft \
+            --title "Steam Mac Manager $version" --notes-file updates/release-notes.md
+          echo "Prepared draft $tag. Publishing and feed activation await the maintainer's update signature." >> "$GITHUB_STEP_SUMMARY"
+  official-images:
+    if: github.event_name == 'workflow_dispatch' && inputs.runtime_images
+    runs-on: ${{ inputs.runtime_runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the standalone provider
+        run: sh scripts/prepare-provider.sh
+      - name: Record the test environment
+        run: sw_vers
+      - name: Read the two official release manifests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p .build
+          for version in 0.4.0 0.4.1; do
+            gh api "repos/Broyojo/hadron/releases/tags/v$version" > ".build/hadron-$version.json"
+          done
+      - name: Stage and switch the official Hadron DMGs
+        run: |
+          sh scripts/build-fex-runner.sh .build/fex-runner native
+          xcrun clang -Wall -Wextra -Werror -O2 Helpers/HadronEntry.c Helpers/ManagedChild.c -o .build/hadron-entry
+          /usr/bin/codesign --force --sign - .build/hadron-entry
+          xcrun swiftc -swift-version 5 -parse-as-library Sources/{Integration,Catalog,NotProtonComponents,BridgeplayBuild,ProtiumVersions,Prefixes,DefaultState,HoloCureSaves,SaveLocations,LocalGameSaves,FEXCheck,FEXRegistry,FEXTool,SteamProvider,PrivateCrossOver,SteamMigration,SteamChoices,SteamChoiceRegistration,HadronDiskImage,HadronVersions}.swift tests/{ProviderFixture,RealHadronImages,HadronInterruptedStage}.swift -o .build/official-images
+          .build/official-images
+  official-protium:
+    if: github.event_name == 'workflow_dispatch' && inputs.runtime_images
+    runs-on: ${{ inputs.runtime_runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify both official Protium images and fetch their Valve files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .build
+          for version in 0.6.2 0.7.0; do
+            gh api "repos/0xLeathery/protium/releases/tags/v$version" > ".build/protium-$version.json"
+          done
+          sources=()
+          for source in Sources/*.swift; do
+            if [[ "$source" != Sources/ManagerApp.swift && "$source" != Sources/AppUpdates.swift ]]; then sources+=("$source"); fi
+          done
+          xcrun swiftc -swift-version 5 -parse-as-library "${sources[@]}" tests/RealProtiumImages.swift -o .build/official-protium
+          .build/official-protium
+  bridgeplay-runtime:
+    if: github.event_name == 'workflow_dispatch' && inputs.runtime_images
+    runs-on: ${{ inputs.runtime_runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Stage both official Bridgeplay WineCX engines and restore offline
+        run: sh tests/test-bridgeplay-runtime.sh
