@@ -1,31 +1,26 @@
-## Steam Mac Manager 0.3.0
+## Steam Mac Manager 0.4.0
 
-This release adds Save History and brings CrossOver via NotProton up to date with CrossOver Preview 20261211.
+Save a game’s compatibility setup as a small JSON file and review it before applying it on another Mac. This release also adds CrossOver Preview 20261223 through NotProton 1.3.3.
 
-### Save History
+### Game Settings
 
-- Find a game under **Prefixes**, then choose **Save Sharing → Save History…** on the tool you’re using. The newest backups appear first. Each shows its source tool and date.
-- With sharing on, SMM keeps the previous checkpoint when progress changes, even across sessions in a single tool. Repeated backups of the same files from the same tool reuse the existing copy.
-- **Back Up [tool] Save Now** creates a local backup even when sharing is off. **Open in Finder** still lets you inspect a backup directly.
-- **Restore…** shows the file count, size and affected tools before anything changes. With sharing on it updates the shared checkpoint and existing tool profiles. With sharing off it restores only the tool whose menu you opened.
-- SMM keeps the selected backup and saves any different local progress before replacing it. The game lock, Wine checks, file fingerprints and a second check at confirmation protect against concurrent changes.
-- Older HoloCure backups are supported. Restoration respects the current Local or LocalLow folder and leaves Steam’s per-folder Cloud markers alone.
+- Open **Prefixes → Game Settings…** next to the game title. Export its selected SMM tool and supported per-game overrides for CrossOver, Hadron, Bridgeplay WineCX or Protium.
+- Pinned choices keep the exact tool ID. **Latest** follows the matching family, translator and channel installed on the destination Mac. SMM identifies missing tools and leaves the existing selection in place.
+- Review the required tool and changed controls, including resets to defaults. When several local Steam accounts exist, select the account whose launch options to use. The compatibility mapping is shared across accounts.
+- SMM checks that Steam is closed, backs up affected Steam settings and checks for changes before writing. It keeps ordinary local arguments. Custom command wrappers that cannot be edited safely stop the import.
+- Exports exclude account details, paths, custom commands, plugins, game files, saves and prefixes. Continue using **Save History** to manage save data.
 
 ### CrossOver via NotProton
 
-- Updated the Steam integration, importer and verified component package to [NotProton 1.3.1](https://github.com/NotProtonNot/NotProton/releases/tag/v1.3.1) by NotProtonNot and contributors. SMM still checks for newer compatible packages.
-- Added support for [CrossOver Preview 20261211](https://www.codeweavers.com/preview) build 27.0.0.41428. The ARM64 distribution supplies separate FEX and Rosetta entries. The x86 distribution supplies Rosetta. Each **Latest** follows the newest imported Preview for that translator.
-- The Steam Compatibility page shows D3DMetal on supported ARM64 builds and offers Automatic, FEX and CrossArch under CPU Emulation when supported. SMM leaves these builds’ automatic CPU selection to CrossOver.
-- The new runtime files live in SMM’s own folder alongside earlier installations. SMM can reuse verified Valve downloads and keeps stock NotProton’s files and older pinned builds in place.
-- Retained separate controls for Hadron, Protium and Bridgeplay WineCX. SMM’s launch handling stays scoped to SMM tools. The standalone NotProton app and its Steam setup remain optional.
+- Updated the Steam integration, importer and verified components to [NotProton 1.3.3](https://github.com/NotProtonNot/NotProton/releases/tag/v1.3.3) by NotProtonNot and contributors. SMM continues checking for compatible upstream updates.
+- Added [CrossOver Preview 20261223 for ARM64](https://www.codeweavers.com/preview/download/crossover-preview-arm64-20261223.zip), build 27.0.0.41531. FEX and Rosetta have separate dated and Latest choices. The x86 Preview also supports Rosetta.
+- Kept previously imported runtimes separate from the new bridge. Existing games can remain pinned to earlier builds. The standalone NotProton app and its Steam patches remain optional.
 
 ### Install or update
 
-1. On 0.2.0, use **Check for SMM Updates…**. For a manual install, extract **SteamMacManager-0.3.0-arm64.zip** and move **Steam Mac Manager.app** into **Applications**. The optional **SteamMacManager-0.3.0-MacBuildKit.zip** is for building from source.
-2. If macOS blocks the downloaded app, try opening it once, then use **System Settings → Privacy & Security → Open Anyway**. Authenticate and confirm **Open**. The app is ad-hoc signed and has no Apple notarization.
-3. Let Steam Cloud finish and quit Steam with **⌘Q**. Open SMM and allow it to refresh the Steam tools. If prompted, use **Status → Sync Steam Compatibility Tools**. For a first installation, add a runtime and choose **Set Up Steam**.
-4. To use the new Preview, choose **Runtimes → CrossOver via NotProton → Add CrossOver App…** and select your activated Preview app. Import checks for compatible components automatically. Reopen Steam and choose the desired tool under **Properties → Compatibility**.
+1. Use **Check for SMM Updates…** or extract **SteamMacManager-0.4.0-arm64.zip** and move **Steam Mac Manager.app** into Applications. If macOS blocks first launch, go to **System Settings → Privacy & Security → Open Anyway**.
+2. Finish Steam Cloud sync and quit Steam with **⌘Q**. Open SMM and let the Steam tools refresh. Use **Status → Sync Steam Compatibility Tools** if prompted.
+3. Select your activated Preview in **Runtimes → CrossOver via NotProton → Add CrossOver App…**. For an existing build, **Update Components** refreshes the launcher. On a first installation, use **Status → Set Up Steam…** after adding a runtime.
+4. Reopen Steam and choose the tool in the game’s **Properties → Compatibility**.
 
-Save History covers recognised local save folders, including folders added in SMM. Backups occupy space on the game’s Steam library. Steam Cloud operates separately and may ask you to choose a version after a restore.
-
-[Setup and credits](https://github.com/Destorino5/steam-mac-manager#readme) · [Changes since 0.2.0](https://github.com/Destorino5/steam-mac-manager/compare/v0.2.0...v0.3.0)
+[Setup and credits](https://github.com/Destorino5/steam-mac-manager#readme) · [Changes since 0.3.0](https://github.com/Destorino5/steam-mac-manager/compare/v0.3.0...v0.4.0)

@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Verify grouping, diagnostics, guarded storage cleanup and update metadata
+      - name: Verify game settings, grouping, diagnostics, storage cleanup and update metadata
         run: bash tests/test-manager-features.sh
       - name: Check the pinned CrossOver importer compiles with this SDK
         run: |
